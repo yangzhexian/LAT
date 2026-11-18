@@ -13,12 +13,19 @@ export interface SelectionView {
   phase: "idle" | "translating" | "complete" | "error" | "model-required";
   message: string;
   progress: number | null;
+  model: { id: string; label: string } | null;
 }
 
 export const EMPTY_SELECTION_VIEW: SelectionView = {
   requestId: "", source: "", translation: "", phase: "idle",
-  message: "选中文字后使用快捷键，或在此粘贴原文", progress: null,
+  message: "选中文字或粘贴原文", progress: null, model: null,
 };
+
+function reportedModel(id: string | undefined, status: LocalStatus): SelectionView["model"] {
+  if (!id) return null;
+  const installed = status.models?.find((entry) => entry.name === id);
+  return { id, label: installed?.label || id };
+}
 
 interface Dependencies {
   status: (signal: AbortSignal) => Promise<LocalStatus>;
@@ -65,7 +72,7 @@ export class SelectionController {
   edit(source: string): void {
     if (this.view.phase === "translating") return;
     this.generation++;
-    this.update({ source, translation: "", phase: "idle", progress: null, message: "准备翻译" });
+    this.update({ source, translation: "", phase: "idle", progress: null, model: null, message: "准备翻译" });
   }
 
   notify(message: string): void { this.update({ message }); }
@@ -83,7 +90,7 @@ export class SelectionController {
     const abort = new AbortController();
     this.controller = abort;
     this.jobId = null;
-    this.update({ phase: "translating", translation: "", progress: null, message: "正在连接本地模型…" });
+    this.update({ phase: "translating", translation: "", progress: null, model: null, message: "正在连接本地模型…" });
     let completed: StreamEvent | null = null;
     let failure: StreamEvent | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -109,7 +116,7 @@ export class SelectionController {
         if (event.total_chars && event.completed_chars != null) {
           this.update({ progress: Math.min(100, event.completed_chars / event.total_chars * 100) });
         }
-        if (event.type === "plan") this.update({ translation: event.translation || "", message: "正在翻译…" });
+        if (event.type === "plan") this.update({ translation: event.translation || "", model: reportedModel(event.model, status), message: "正在翻译…" });
         if (event.type === "waiting") this.update({ message: event.message || (event.queue_position
           ? `正在排队，第 ${event.queue_position} 位` : "正在等待当前分段完成…") });
         if (event.type === "attempt") this.update({ message: "正在翻译…" });
@@ -124,12 +131,13 @@ export class SelectionController {
       if (errorEvent) throw Object.assign(new Error(errorEvent.message || "翻译失败"), { code: errorEvent.code });
       if (!finalEvent) throw new Error("翻译已中止，请重试");
       this.jobId = null;
-      this.update({ translation: finalEvent.translation || "", phase: "complete", progress: 100,
+      const model = reportedModel(finalEvent.model, status) ?? this.view.model;
+      this.update({ translation: finalEvent.translation || "", phase: "complete", progress: 100, model,
         message: finalEvent.quality_issues?.length ? "翻译完成，存在质量提示" : "翻译完成" });
       try {
         await this.deps.save(requestId, { id: finalEvent.job_id || crypto.randomUUID(), createdAt: Date.now(),
           source, submittedText: source, translation: finalEvent.translation || "", sourceLanguage: "auto",
-          targetLanguage: language, model: finalEvent.model || status.active_model || status.model_configured,
+          targetLanguage: language, model: model?.id ?? "未知模型",
           metrics: finalEvent.metrics, origin: "selection" });
       } catch { if (live()) this.update({ message: "翻译完成，但历史记录未能保存到本机" }); }
     } catch (error) {

@@ -13,11 +13,13 @@ import "../../styles.css";
 import "../../components/controls.css";
 import "./selection.css";
 
-function ActionIcon({ name }: { name: "pin" | "copy" | "expand" }) {
+function ActionIcon({ name }: { name: "pin" | "copy" | "expand" | "chip" | "retry" }) {
   const paths = {
     pin: "m9 3 6 0-1 5 4 4v2H6v-2l4-4-1-5ZM12 14v7",
     copy: "M8 8h12v13H8ZM16 8V3H3v13h5",
     expand: "M14 3h7v7M21 3l-9 9M10 3H3v18h18v-7",
+    chip: "M6 6h12v12H6zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3",
+    retry: "M4 10a8 8 0 1 1 1 7M4 4v6h6",
   };
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 }
@@ -33,6 +35,7 @@ export function SelectionWindow() {
   const [nativeReady, setNativeReady] = useState(false);
   const busy = view.phase === "translating";
   const overLimit = selectionLength(view.source) > SELECTION_LIMIT;
+  const sourceExpanded = sourceOpen || !view.source;
 
   useEffect(() => {
     let stopped = false;
@@ -163,39 +166,57 @@ export function SelectionWindow() {
         event.preventDefault();
         void startDragging();
       }}>
-        <div className="selection-brand"><Icon name="translate" /><strong>划词翻译</strong><span>LAT</span></div>
+        <div className="selection-brand"><Icon name="translate" /><strong>划词翻译</strong></div>
         <div className="selection-actions">
           <Button className="icon-button" aria-label={pinned ? "取消固定窗口" : "固定窗口"} title={pinned ? "取消固定" : "固定窗口"} aria-pressed={pinned} onClick={() => void togglePin()}><ActionIcon name="pin" /></Button>
           <Button className="icon-button" aria-label="转到主窗口" title="转到主窗口" disabled={busy} onClick={() => void transfer(view.source || undefined)}><ActionIcon name="expand" /></Button>
           <Button className="icon-button" aria-label="关闭划词翻译" title="关闭 (Esc)" onClick={() => void close()}><Icon name="close" /></Button>
         </div>
       </header>
-      <div className="selection-language-bar"><span>自动检测<Icon name="swap" /></span><label>译为
-        <select aria-label="划词目标语言" value={config.targetLanguage} disabled={busy} onChange={(event) => void setLanguage(event.target.value)}>
-          {LANGUAGES.filter((language) => language.code !== "auto").map((language) => <option key={language.code} value={language.code}>{language.label} ({language.name})</option>)}
-        </select></label></div>
       <div className="selection-content">
         <section className="selection-source">
-          <Button className="selection-source-toggle" aria-expanded={sourceOpen || !view.source} onClick={() => setSourceOpen(!sourceOpen)}><span>原文 <small>{selectionLength(view.source).toLocaleString()} 字符</small></span><Icon name="chevron" /></Button>
-          {(sourceOpen || !view.source) && <textarea aria-label="划词原文" placeholder="未能读取选区时，请在这里粘贴原文" value={view.source} readOnly={busy} onChange={(event) => controllerRef.current?.edit(event.target.value)} />}
+          <Button className="selection-source-toggle" aria-label={sourceExpanded ? "收起原文" : "展开原文"} aria-expanded={sourceExpanded}
+            disabled={!view.source} onClick={() => setSourceOpen(!sourceExpanded)}>
+            <strong>原文</strong>
+            <span className="selection-source-summary">{sourceExpanded ? `自动检测 · ${selectionLength(view.source).toLocaleString()} 字符` : view.source}</span>
+            <Icon name="chevron" />
+          </Button>
+          {sourceExpanded && <textarea aria-label="划词原文" placeholder="在这里粘贴原文" value={view.source} readOnly={busy} onChange={(event) => {
+            setSourceOpen(true);
+            controllerRef.current?.edit(event.target.value);
+          }} />}
         </section>
         {overLimit && <div className="selection-notice"><p>原文超过 5,000 字符，请使用主窗口的长文本翻译。</p><Button onClick={() => void transfer(view.source)}>保留全文并转到主窗口</Button></div>}
         {!overLimit && <section className="selection-result" aria-label="划词译文">
-          <div className="selection-result-header"><strong>译文</strong><div className="selection-view-options" role="group" aria-label="译文显示方式">
-            <Button className="text-button" aria-pressed={!preview} onClick={() => setPreview(false)}>文本</Button>
-            <Button className="text-button" aria-pressed={preview} onClick={() => setPreview(true)}>LaTeX</Button>
-          </div></div>
+          <div className="selection-result-header">
+            <label className="selection-language">译为
+              <select aria-label="划词目标语言" value={config.targetLanguage} disabled={busy} onChange={(event) => void setLanguage(event.target.value)}>
+                {LANGUAGES.filter((language) => language.code !== "auto").map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+              </select><Icon name="chevron" />
+            </label>
+            <Button className="selection-preview-toggle" aria-label="LaTeX 预览" aria-pressed={preview}
+              title={preview ? "切换到文本" : "预览 LaTeX"} onClick={() => setPreview(!preview)}>LaTeX</Button>
+          </div>
           {view.translation ? preview ? <LatexPreview value={view.translation} /> : <div className="selection-result-text">{view.translation}</div>
-            : <div className="selection-empty">{busy ? <><span className="selection-pulse" />模型正在本地翻译</> : "译文将在这里显示"}</div>}
+            : <div className="selection-empty" aria-hidden="true">{busy ? <span className="selection-loading"><i /><i /><i /></span> : "等待译文"}</div>}
         </section>}
       </div>
       <footer className="selection-footer">
         {busy && <div className="selection-progress"><progress aria-label="划词翻译进度" max={100} value={view.progress ?? undefined} /></div>}
-        <div className="selection-status" role="status">{view.message}</div>
+        <div className="selection-meta">
+          {(view.model || view.phase === "complete") && <span className="selection-model" title={view.model?.id} aria-label={`本次翻译模型：${view.model?.label ?? "未知"}`}>
+            <ActionIcon name="chip" /><span>{view.model?.label ?? "模型未报告"}</span>
+          </span>}
+          <div className={"selection-status" + (view.phase === "complete" && view.message === "翻译完成" ? " selection-status-quiet" : "")} role="status">{view.message}</div>
+        </div>
         <div className="selection-footer-actions">
           {view.phase === "model-required" && <Button onClick={() => void transfer()}>前往启用模型</Button>}
           <Button className="icon-button" aria-label="复制译文" title="复制译文" disabled={!view.translation || busy} onClick={() => void copy()}><ActionIcon name="copy" /></Button>
-          <Button className="primary-button" disabled={!nativeReady || busy || !view.source.trim() || overLimit} onClick={() => void controllerRef.current?.run(config.targetLanguage)}>{busy ? "翻译中…" : view.phase === "idle" ? "翻译" : "重新翻译"}</Button>
+          {!overLimit && <Button className={view.phase === "idle" ? "selection-run" : "icon-button"}
+            aria-label={view.phase === "idle" ? "翻译" : "重新翻译"} title={view.phase === "idle" ? "翻译 (Ctrl+Enter)" : "重新翻译 (Ctrl+Enter)"}
+            disabled={!nativeReady || busy || !view.source.trim()} onClick={() => void controllerRef.current?.run(config.targetLanguage)}>
+            {view.phase === "idle" ? "翻译" : <ActionIcon name="retry" />}
+          </Button>}
         </div>
       </footer>
     </main>

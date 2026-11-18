@@ -60,7 +60,7 @@ test('dismissal cancels only the popup job and ignores all late output and histo
   h.controller.accept({ requestId: '10', text: 'Hello' }, 'zh');
   await tick();
   const old = h.streams[0];
-  old.callback({ type: 'plan', job_id: 'popup-job', total_chars: 5, completed_chars: 0 });
+  old.callback({ type: 'plan', job_id: 'popup-job', model: 'old-model', total_chars: 5, completed_chars: 0 });
   old.callback({ type: 'segment_complete', translation: '你', completed_chars: 2, total_chars: 5 });
   assert.equal(h.controller.view.translation, '你');
   assert.equal(h.controller.view.progress, 40);
@@ -69,11 +69,12 @@ test('dismissal cancels only the popup job and ignores all late output and histo
   assert.deepEqual(h.cancelled, ['popup-job']);
   h.controller.accept({ requestId: '11', text: 'New text' }, 'en');
   await tick();
-  old.callback({ type: 'complete', job_id: 'popup-job', translation: 'LATE OLD RESULT' });
+  old.callback({ type: 'complete', job_id: 'popup-job', model: 'old-model', translation: 'LATE OLD RESULT' });
   old.resolve();
   await tick();
   assert.equal(h.controller.view.source, 'New text');
   assert.equal(h.controller.view.translation, '');
+  assert.equal(h.controller.view.model, null);
   assert.equal(h.controller.view.phase, 'translating');
   assert.equal(h.history.length, 0);
   assert.equal(h.busy.at(-1), true, 'old finally must not release the new request busy state');
@@ -84,8 +85,45 @@ test('dismissal cancels only the popup job and ignores all late output and histo
   assert.equal(h.history.length, 1);
   assert.equal(h.history[0].row.origin, 'selection');
   assert.equal(h.history[0].row.sourceLanguage, 'auto');
+  assert.equal(h.history[0].row.model, '未知模型');
+  assert.equal(h.controller.view.model, null);
   h.controller.dispose();
   assert.deepEqual(h.cancelled, ['popup-job'], 'completed jobs must not be cancelled later');
+});
+
+test('popup and history identify the reporting job across retries and model switches', async () => {
+  const models = [
+    { name: 'a:q4', label: 'Index-Translate 9B (Q4)' },
+    { name: 'b:q4', label: 'Index-NativeLong 9B (Q4)' },
+  ];
+  const h = harness({ status: async () => ({ ...ready, active_model: 'configured-before-dispatch', models }) });
+  h.controller.accept({ requestId: '1', text: 'First selection' }, 'zh');
+  await tick();
+  assert.equal(h.controller.view.model, null);
+  h.streams[0].callback({ type: 'plan', model: 'a:q4' });
+  assert.deepEqual(h.controller.view.model, { id: 'a:q4', label: models[0].label });
+  h.streams[0].callback({ type: 'complete', model: 'b:q4', translation: '第一项' });
+  h.streams[0].resolve();
+  await tick();
+  assert.deepEqual(h.controller.view.model, { id: 'b:q4', label: models[1].label });
+  assert.equal(h.history[0].row.model, 'b:q4');
+  void h.controller.run('en');
+  assert.equal(h.controller.view.model, null, 'retry must clear the previous job immediately');
+  await tick();
+  h.streams[1].reject(new Error('disconnected before plan'));
+  await tick();
+  assert.equal(h.controller.view.model, null);
+  h.controller.accept({ requestId: '2', text: 'Unknown local model' }, 'zh');
+  await tick();
+  h.streams[2].callback({ type: 'plan', model: 'custom:q5' });
+  h.streams[2].callback({ type: 'complete', translation: '自定义模型' });
+  h.streams[2].resolve();
+  await tick();
+  assert.deepEqual(h.controller.view.model, { id: 'custom:q5', label: 'custom:q5' });
+  assert.equal(h.history[1].row.model, 'custom:q5');
+  h.controller.edit('Edited again');
+  assert.equal(h.controller.view.model, null);
+  h.controller.dispose();
 });
 
 test('pending status is invalidated on dispose, and out-of-order snapshots cannot replace current selection', async () => {
