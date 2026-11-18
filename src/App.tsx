@@ -421,7 +421,7 @@ export default function App() {
       {modelTransition && <div className="model-transition" role="status" aria-live="polite">
         <div className={"model-transition-card " + modelTransition}>
           <div className="model-orbit"><span /><span /><span /></div>
-          <p className="settings-kicker">LOCAL INTELLIGENCE</p>
+          <p className="settings-kicker">Local Intelligence</p>
           <h2>{modelTransition === "loading" ? "正在唤醒模型" : "正在关闭模型"}</h2>
           <p>{modelTransition === "loading" ? "正在加载本地模型，准备翻译工作区…" : "正在结束模型进程并释放显存…"}</p>
           <span className="model-transition-note">{selectedModel || status?.model_configured}</span>

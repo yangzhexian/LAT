@@ -23,7 +23,7 @@ export function SettingsPanel({ settings, onChange, onClose, selectionError, sel
   }
   return <div className="settings-page"><section className="settings-panel" aria-label="设置">
     <header className="settings-header">
-      <div><p className="settings-kicker">LAT SETTINGS</p><h2>设置</h2><p>让工作区适合你的阅读习惯</p></div>
+      <div><p className="settings-kicker">LAT Settings</p><h2>设置</h2><p>让工作区适合你的阅读习惯</p></div>
       <Button className="icon-button" onClick={onClose} aria-label="关闭设置"><Icon name="close" /></Button>
     </header>
     <div className="settings-grid">

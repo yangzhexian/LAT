@@ -74,7 +74,7 @@ export function ModelSelector({
   return (
     <section className="select-screen">
       <img className="hero-icon" src="/lat-icon.svg" alt="LAT" />
-      <p className="eyebrow">LOCAL TRANSLATION WORKSPACE</p>
+      <p className="eyebrow">Local Translation Workspace</p>
       <h1>选择本地模型</h1>
       <div className="service-pill">
         <span className={"status-dot " + (status?.runtime?.installed ? "ready" : "")} />
