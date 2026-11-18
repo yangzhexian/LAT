@@ -1,10 +1,10 @@
 # LAT — Local AI Translator
 
-LAT 是面向 Windows 的本地 AI 翻译桌面应用。项目基于 Tauri 2、Python 本地网关和 llama.cpp 构建，针对 Tencent Hy-MT2 翻译模型提供模型管理、格式保护和输出质量检查能力。
+LAT 是面向 Windows 的本地 AI 翻译桌面应用。项目基于 Tauri 2、Python 本地网关和 llama.cpp 构建，为 Tencent Hy-MT2 和 B 站 Index 系列提供模型管理、格式保护和输出质量检查能力。
 
 LAT 默认在本机完成模型推理和文本处理，不将翻译内容发送至云端。模型权重和 llama.cpp 运行时不包含在安装包中，而是在首次使用时下载到用户指定的本地数据目录。
 
-> 当前版本：`0.2.1-beta.9`（验收反馈修订版）
+> 当前版本：`0.2.1-beta.10`（本地多模型验收版）
 >
 > 当前 Windows 版本仅支持 NVIDIA CUDA 与 GGUF 模型。安装包不包含模型权重和运行时文件。
 
@@ -12,7 +12,7 @@ LAT 默认在本机完成模型推理和文本处理，不将翻译内容发送�
 
 - Windows 划词翻译：选中文字后点击浮标或按自定义快捷键，在独立浮窗中使用当前本地模型翻译
 - UI Automation 原生取词优先，主动触发后可使用复制兜底；支持托盘驻留、暂停划词、浮窗固定及转入主窗口
-- 自动发现本机已安装并通过校验的 Hy-MT2 GGUF 模型
+- 自动发现本机已安装并通过校验的 Hy-MT2 与 Index GGUF 模型
 - 从开始界面选择参数规模和量化版本
 - 使用 GPU 总显存进行环境预检并提供推荐版本
 - 自动下载和管理固定版本的 Windows CUDA llama.cpp 运行时
@@ -48,7 +48,7 @@ LAT 默认在本机完成模型推理和文本处理，不将翻译内容发送�
 
 固定浮窗后再次划词会更新原文和译文，并保留你调整后的窗口位置与尺寸；取消固定后恢复跟随新选区定位。
 
-本版修复 beta.8 验收中的搜索焦点裁切和桌面历史导出，重设计架构画布与动画，并默认显示 GPU 看板，详见 [beta.9 发布说明](docs/releases/v0.2.1-beta.9.md) 和 [模型架构浏览设计](docs/design/model-architecture.md)。桌面导出 JSON/Markdown 时弹出原生另存为对话框，成功后明确显示实际路径；浏览器开发模式使用浏览器下载列表。所有版本继续共用一份 [统一验收清单](docs/acceptance/lat-acceptance-checklist.md)，beta.8 的用户勾选和七条原始反馈完整保留在历史附录中。此前的 [第三轮设计](docs/design/history-navigation-round3.md)、[运行时设计](docs/design/runtime-stability.md)、[第二轮性能设计](docs/design/performance-round2.md) 和 [推理看板数据口径](docs/design/inference-dashboard.md) 继续适用。
+beta.9 修复了 beta.8 验收中的搜索焦点裁切和桌面历史导出，重设计架构画布与动画，并默认显示 GPU 看板，详见 [beta.9 发布说明](docs/releases/v0.2.1-beta.9.md) 和 [模型架构浏览设计](docs/design/model-architecture.md)。桌面导出 JSON/Markdown 时弹出原生另存为对话框，成功后明确显示实际路径；浏览器开发模式使用浏览器下载列表。所有版本继续共用一份 [统一验收清单](docs/acceptance/lat-acceptance-checklist.md)，beta.8 的用户勾选和七条原始反馈完整保留在历史附录中。此前的 [第三轮设计](docs/design/history-navigation-round3.md)、[运行时设计](docs/design/runtime-stability.md)、[第二轮性能设计](docs/design/performance-round2.md) 和 [推理看板数据口径](docs/design/inference-dashboard.md) 继续适用。
 
 主窗口的 LaTeX 预览最多排版前 4,000 个 UTF-16 字符、40 个完整公式，遇到未闭合公式时在其前停止，并显示范围提示；“文本”视图、复制及历史始终保留全文。GPU 历史从网关启动持续采集，原生 NVML 不可用时自动使用较低频率的兼容采集，并显示实际周期。
 
@@ -58,7 +58,7 @@ beta.1 的用户验收记录已保留；beta.2 修复浮标首次点击、鼠标
 
 ## 模型选择与推荐
 
-LAT 当前支持 Tencent 官方 GGUF 仓库中的 Hy-MT2-1.8B 和 Hy-MT2-7B 变体。开始界面会读取 GPU 总显存，并按照模型文件、llama.cpp 缓冲区和常用翻译上下文预留保守余量。检测使用总显存，不使用当前空闲显存，因此不会因为其他程序短时占用显存而改变推荐结果。
+可选用 Hy-MT2-1.8B、Hy-MT2-7B、Index-Translate-9B 和 Index-NativeLong-9B v1.1。开始界面会读取 GPU 总显存，并按照模型文件、llama.cpp 缓冲区和常用翻译上下文预留保守余量。检测使用总显存，不使用当前空闲显存，因此不会因为其他程序短时占用显存而改变推荐结果。
 
 | 模型 | 文件大小 | 建议总显存 | 适用场景 |
 | --- | ---: | ---: | --- |
@@ -70,12 +70,16 @@ LAT 当前支持 Tencent 官方 GGUF 仓库中的 Hy-MT2-1.8B 和 Hy-MT2-7B 变�
 | Hy-MT2 7B · Q4_K_M | 4.31 GiB | 8 GiB | 7B 质量与显存的平衡 |
 | Hy-MT2 7B · Q6_K | 5.74 GiB | 10 GiB | 12 GiB 级显卡的默认推荐 |
 | Hy-MT2 7B · Q8_0 | 7.43 GiB | 13 GiB | 16 GiB 及以上显卡的高精度选择 |
+| Index-Translate 9B Q4_K_M | 5.38 GiB | 10 GiB | 通用文本、术语与格式约束 |
+| Index-NativeLong 9B v1.1 Q4_K_M | 5.24 GiB | 10 GiB | 多段文档、中英和中日双向 |
 
-显存满足多个版本时，LAT 推荐其中质量排序最高的版本。以 12 GiB 总显存为例，默认推荐 Hy-MT2-7B Q6_K；Q8_0 会显示为超过保守建议值，但用户仍可在确认风险后继续下载。若检测不到 NVIDIA GPU，LAT 会显示提示并默认建议选择较小的 1.8B 版本。
+自动推荐沿用原有 Hy-MT2 档位，两款 Index 模型可手动选择。以 12 GiB 总显存为例，默认推荐 Hy-MT2-7B Q6_K；Q8_0 会显示为超过保守建议值，但用户仍可在确认风险后继续下载。若检测不到 NVIDIA GPU，LAT 会显示提示并默认建议选择较小的 1.8B 版本。
 
 报告第二版的量化实验显示，Hy-MT2-7B Q4_K_M 在 FLORES-200 的三个方向得分为 `88.96 / 91.46 / 86.90`，IFMTBench 得分为 `75.11`；Hy-MT2-1.8B Q4_K_M 对应为 `82.22 / 85.87 / 77.19` 和 `63.47`。报告没有单独给出 Q6_K 和 Q8_0 的 benchmark，因此 LAT 将它们作为同一参数规模下的高精度部署选项，不将推断结果冒充为官方 benchmark。
 
-模型来源为 [Tencent 官方 Hugging Face 集合](https://huggingface.co/collections/tencent/hy-mt2)。当前每个模型都配置了官方 SHA-256，默认使用 `hf-mirror.com`，镜像不可用时再尝试官方 Hugging Face 源，备用源必须通过相同校验才能安装。
+Hy-MT2 各档位均配置了官方 SHA-256，默认使用 `hf-mirror.com`，镜像不可用时再尝试 Hugging Face，备用源也须通过同一校验。[Tencent 官方模型集合](https://huggingface.co/collections/tencent/hy-mt2)
+
+两款 Index 采用 Apache-2.0 的官方单文件 GGUF，按固定版本从 ModelScope 或 Hugging Face 下载，并核对完整文件 SHA-256。关闭已启用的模型后，在“模型 → 下载翻译模型”中选择版本。NativeLong 的上游文件名为 `Index-Nailong-9B.Q4_K_M.gguf`；使用固定版本是为了区分同名文件的 v1.1 与旧权重。通过 API 使用时先在 LAT 启用目标模型，可调用 `/v1/models` 核对当前模型 ID。详见 [beta.10 发布说明和本地盲评](docs/releases/v0.2.1-beta.10.md)。
 
 ## 系统要求
 
@@ -132,7 +136,7 @@ npm run dev
 ### 首次使用流程
 
 1. 启动 LAT 并等待网关完成初始化。
-2. 在开始界面选择需要下载的 Hy-MT2 参数规模和量化版本。
+2. 在开始界面选择需要下载的翻译模型与量化版本。
 3. 检查 GPU 总显存检测结果和推荐版本。
 4. 可选展开“自定义模型路径”，输入或选择其他本地目录。
 5. 点击“开始下载”，等待 llama.cpp 运行时和模型文件完成校验。
@@ -315,7 +319,7 @@ docs(readme): document model selection
 
 ### 翻译内容包含 prompt 或结果被截断
 
-LAT 会使用 Hy-MT2 官方翻译指令模板，并对 URL、代码占位符和 LaTeX 公式进行保护。若输出仍包含指令文本，网关会执行质量检查并在允许时安全重试。长文档由网关自动分段；超出模型预算的失败段最多细分两层。取消或失败的部分结果不会写入完整翻译历史。
+LAT 按模型选择翻译指令和采样参数，并对 URL、代码占位符和 LaTeX 公式进行保护。若输出仍包含指令文本，网关会执行质量检查并在允许时安全重试。长文档由网关自动分段；超出模型预算的失败段最多细分两层。取消或失败的部分结果不会写入完整翻译历史。
 
 ## 参考资料
 
