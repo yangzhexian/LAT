@@ -93,7 +93,7 @@ export function ModelSelector({
         >
           <summary className="download-card-header">
             <div>
-              <strong>{selectedLocalModel?.name || "请选择模型"}</strong>
+              <strong>{selectedLocalModel?.label || selectedLocalModel?.name || "请选择模型"}</strong>
               <small>
                 {selectedLocalModel?.size ? formatBytes(selectedLocalModel.size) : "未知大小"}，GGUF
               </small>
@@ -113,7 +113,7 @@ export function ModelSelector({
               >
                 <span className="status-dot model-status-dot" aria-hidden="true" />
                 <span className="model-copy">
-                  <strong>{model.name}</strong>
+                  <strong>{model.label || model.name}</strong>
                   <small>{model.size ? formatBytes(model.size) : "未知大小"}，GGUF</small>
                 </span>
               </Button>
@@ -129,7 +129,7 @@ export function ModelSelector({
       >
         <summary className="download-card-header">
           <div>
-            <strong>下载 Hy-MT2 GGUF 模型</strong>
+            <strong>下载翻译模型</strong>
           </div>
           <span className="collapsible-chevron" aria-hidden="true" />
         </summary>
@@ -151,6 +151,7 @@ export function ModelSelector({
             </select>
             {selectedOption && (
               <small className="model-download-meta">
+                {selectedOption.use_case && <>{selectedOption.use_case}，</>}
                 {selectedOption.parameter_size} 参数，{selectedOption.quantization}，建议总显存 {
                   selectedOption.recommended_vram_gib
                 } GiB
@@ -277,7 +278,6 @@ export function ModelSelector({
       >
         {loading ? "正在启用模型…" : "启用模型"}
       </Button>
-      <p className="caption">当前针对 Hy-MT2 翻译策略进行了优化 其他模型仍可发现和尝试</p>
     </section>
   );
 }

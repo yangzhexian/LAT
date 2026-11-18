@@ -69,16 +69,12 @@ class LlamaServerClient:
     def resolve_model(self) -> str:
         return self.model
 
-    def chat(
-        self,
-        model: str,
-        messages: list[dict[str, str]],
-        options: dict[str, Any],
-    ) -> dict[str, Any]:
+    def _chat_payload(self, model: str, messages: list[dict[str, str]],
+                      options: dict[str, Any], *, stream: bool) -> dict[str, Any]:
         payload = {
             "model": model,
             "messages": messages,
-            "stream": False,
+            "stream": stream,
             "cache_prompt": options.get("cache_prompt", self.settings.cache_prompt),
             "temperature": options.get("temperature", 0.7),
             "top_p": options.get("top_p", 0.6),
@@ -87,6 +83,20 @@ class LlamaServerClient:
             "seed": options.get("seed", 42),
             "max_tokens": options.get("max_tokens", 4096),
         }
+        for name in ("chat_template_kwargs", "min_p"):
+            if name in options:
+                payload[name] = options[name]
+        if stream:
+            payload.update(stream_options={"include_usage": True}, timings_per_token=True)
+        return payload
+
+    def chat(
+        self,
+        model: str,
+        messages: list[dict[str, str]],
+        options: dict[str, Any],
+    ) -> dict[str, Any]:
+        payload = self._chat_payload(model, messages, options, stream=False)
         response = self._request("POST", "/v1/chat/completions", payload)
         choices = response.get("choices")
         first_choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
@@ -107,20 +117,7 @@ class LlamaServerClient:
         messages: list[dict[str, str]],
         options: dict[str, Any],
     ) -> Iterator[dict[str, Any]]:
-        payload = {
-            "model": model,
-            "messages": messages,
-            "stream": True,
-            "cache_prompt": options.get("cache_prompt", self.settings.cache_prompt),
-            "stream_options": {"include_usage": True},
-            "timings_per_token": True,
-            "temperature": options.get("temperature", 0.7),
-            "top_p": options.get("top_p", 0.6),
-            "top_k": options.get("top_k", 20),
-            "repeat_penalty": options.get("repeat_penalty", 1.05),
-            "seed": options.get("seed", 42),
-            "max_tokens": options.get("max_tokens", 4096),
-        }
+        payload = self._chat_payload(model, messages, options, stream=True)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             urllib.parse.urljoin(self.base_url + "/", "v1/chat/completions"),

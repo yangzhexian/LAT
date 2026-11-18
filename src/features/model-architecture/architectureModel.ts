@@ -11,8 +11,25 @@ export type DetailedArchitecture = ModelArchitecture & {
 };
 export interface TeachingStep { name: string; description: string }
 
-export const architectureSource = "https://github.com/huggingface/transformers/blob/main/src/transformers/models/hunyuan_v1_dense/modeling_hunyuan_v1_dense.py";
-export const modelSource = "https://huggingface.co/tencent/Hy-MT2-1.8B/blob/main/config.json";
+export function isIndexHybrid(architecture: DetailedArchitecture) {
+  return architecture.architecture === "qwen35" && (architecture.model === "index-translate-9b:q4_k_m" || architecture.model === "index-nativelong-9b-v1.1:q4_k_m");
+}
+
+export function architectureReferences(architecture: DetailedArchitecture | null) {
+  if (!architecture?.available) return [];
+  switch (architecture.model) {
+    case "index-translate-9b:q4_k_m":
+      return [{ label: "Index-Translate 9B 官方配置", url: "https://huggingface.co/IndexTeam/Index-Translate-9B/blob/main/config.json" }];
+    case "index-nativelong-9b-v1.1:q4_k_m":
+      return [{ label: "Index-NativeLong 9B 官方配置", url: "https://huggingface.co/IndexTeam/Index-Nailong-9B/blob/main/config.json" }];
+  }
+  if (!isDense(architecture)) return [];
+  const size = /7b/i.test(architecture.model ?? "") ? "7B" : "1.8B";
+  return [
+    { label: "Hunyuan Dense 官方实现", url: "https://github.com/huggingface/transformers/blob/main/src/transformers/models/hunyuan_v1_dense/modeling_hunyuan_v1_dense.py" },
+    { label: `Tencent ${size} 参考配置`, url: `https://huggingface.co/tencent/Hy-MT2-${size}/blob/main/config.json` },
+  ];
+}
 
 export function isDense(architecture: DetailedArchitecture) {
   return architecture.available && /^hunyuan.*dense$/.test(architecture.architecture ?? "");

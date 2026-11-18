@@ -33,6 +33,7 @@ export interface ModelDetails {
 
 export interface LocalModel {
   name: string;
+  label?: string;
   model?: string;
   size?: number;
   digest?: string;
@@ -81,13 +82,15 @@ export interface GpuInfo {
 export interface ModelOption {
   id: string;
   label: string;
+  family?: string;
+  use_case?: string;
   parameter_size: string;
   quantization: string;
   filename: string;
   size_bytes: number;
   size_gib: number;
   recommended_vram_gib: number;
-  quality_rank: number;
+  quality_rank: number | null;
   recommended?: boolean;
   fits_total_vram?: boolean;
 }

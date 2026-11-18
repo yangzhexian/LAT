@@ -13,9 +13,10 @@ import socket
 from contextlib import closing
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
-from .catalog import MODEL_CATALOG, MODEL_ID
+from .catalog import MODEL_CATALOG, MODEL_ID, get_model_variant
 from .config import Settings
 from .environment import inspect_download_environment
 from .engine import TranslationEngine, TranslationOutputError, TranslationRequestError
@@ -32,7 +33,7 @@ HTML_PAGE = """<!doctype html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LAT</title>
 <style>body{font-family:system-ui;margin:32px;background:#111827;color:#e5e7eb}main{max-width:1100px;margin:auto}.grid{display:flex;gap:16px}.panel{flex:1}textarea,input{width:100%;box-sizing:border-box;background:#1f2937;color:#fff;border:1px solid #374151;border-radius:8px;padding:12px}textarea{min-height:260px}button{border:0;border-radius:7px;padding:10px 15px;background:#2563eb;color:#fff}button.secondary{background:#374151}.toolbar{display:flex;gap:12px;align-items:end;margin:16px 0}.muted{color:#9ca3af}</style>
-</head><body><main><h1>LAT · Local AI Translator</h1><p class="muted">使用本机 llama.cpp 运行 Hy-MT2 不发送到云端</p>
+</head><body><main><h1>LAT · Local AI Translator</h1><p class="muted">使用本机 llama.cpp 运行翻译模型</p>
 <div class="toolbar"><label>网关管理密钥<input id="gatewayToken" type="password" autocomplete="off" placeholder="LAT_ADMIN_TOKEN"></label><label>目标语言<input id="target" value="English"></label><button class="secondary" id="statusButton">刷新状态</button><button class="secondary" id="unloadButton">关闭模型</button></div>
 <div class="grid"><section class="panel"><label>原文<textarea id="source"></textarea></label></section><section class="panel"><label>译文<textarea id="result" readonly></textarea></label></section></div>
 <div class="toolbar"><button id="translateButton">翻译</button><span id="status"></span></div><div id="message" class="muted"></div></main>
@@ -55,6 +56,10 @@ class App:
         self.identity = GatewayIdentity(settings)
         self.stopping = threading.Event()
         self.httpd: ThreadingHTTPServer | None = None
+
+    def architecture_source(self) -> tuple[Path, str]:
+        model = self.engine.manager.serving_model()
+        return self.settings.resolved_model_dir / get_model_variant(model).filename, model
 
     def stop(self) -> None:
         self.stopping.set()
@@ -182,9 +187,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._json(200, self.app.engine.inference.snapshot())
                 return
             if route.path == "/admin/architecture":
-                etag, data = self.app.architecture.response(
-                    self.app.settings.resolved_model_path, self.app.settings.model_name,
-                    self.headers.get("If-None-Match"))
+                etag, data = self.app.architecture.response(*self.app.architecture_source(),
+                                                            self.headers.get("If-None-Match"))
                 self.send_response(304 if data is None else 200)
                 self._headers()
                 self.send_header("ETag", etag)
@@ -197,8 +201,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if self.path == "/admin/telemetry":
                 inference = self.app.engine.inference.snapshot()
-                inference["architecture"] = self.app.architecture.snapshot(
-                    self.app.settings.resolved_model_path, self.app.settings.model_name)
+                inference["architecture"] = self.app.architecture.snapshot(*self.app.architecture_source())
                 self._json(200, {**self.app.telemetry.snapshot(), "inference": inference})
                 return
             if self.path == "/admin/status":
@@ -214,8 +217,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._json(200, value)
                 return
             if self.path == "/v1/models":
-                status = self.app.engine.manager.status()
-                self._json(200, {"object": "list", "data": [{"id": status["resolved_model"], "object": "model", "owned_by": "local-llama.cpp"}]})
+                model = self.app.engine.manager.serving_model()
+                self._json(200, {"object": "list", "data": [{"id": model, "object": "model", "owned_by": "local-llama.cpp"}]})
                 return
             self._json(404, {"error": {"message": "not found", "type": "not_found"}})
         except TranslationRequestError as error:
@@ -259,7 +262,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 body = self._read_optional_json()
                 requested_model = body.get("model", self.app.engine.manager.settings.model_name)
                 if not isinstance(requested_model, str) or requested_model not in MODEL_CATALOG:
-                    raise TranslationRequestError("不支持的 Hy-MT2 模型版本")
+                    raise TranslationRequestError("不支持的翻译模型版本")
                 with self.app.engine.management():
                     client = self.app.engine.manager.load_model(requested_model)
                 self._json(200, {"status": "loaded", "model": client.resolve_model()})
@@ -288,6 +291,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             body["_owner"] = self.request_owner
             body.pop("_cancel", None)
             body.pop("_request_source", None)
+            body.pop("_serving_model", None)
+            if self.path == "/v1/chat/completions":
+                body["_serving_model"] = self.app.engine.resolve_request_model(body.get("model"))
             requested_source = body.pop("request_source", "workspace")
             if self.request_is_admin:
                 if requested_source not in ("selection", "workspace"):
@@ -324,7 +330,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _stream_download(self, body: dict[str, Any]) -> None:
         requested_model = body.get("model", MODEL_ID)
         if not isinstance(requested_model, str) or requested_model not in MODEL_CATALOG:
-            raise TranslationRequestError("不支持的 Hy-MT2 模型版本")
+            raise TranslationRequestError("不支持的翻译模型版本")
         self.send_response(200)
         self._headers("text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -415,7 +421,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         worker = threading.Thread(target=produce, name="lat-translation-stream", daemon=True)
         worker.start()
         completion_id, created = "chatcmpl-local-" + uuid.uuid4().hex, int(time.time())
-        model = self.app.settings.model_name
+        model = body.get("_serving_model")
 
         def emit(value):
             data = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
@@ -443,8 +449,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                     continue
                 if event.get("model"):
                     model = event["model"]
-                elif self.app.engine.manager.client is not None:
-                    model = self.app.engine.manager.client.resolve_model()
                 if event["type"] == "plan" and event.get("translation"):
                     emit(chunk({"content": event["translation"]}))
                 elif event["type"] == "segment_complete":

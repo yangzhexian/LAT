@@ -223,6 +223,15 @@ test('architecture page reads actual metadata, switches official config links an
   } finally { await h.close(); globalThis.fetch = originalFetch; }
 });
 
+test('Index models link their own configurations in the generic architecture view', async () => {
+  const { architectureReferences, isDense } = await load();
+  for (const [model, repo] of [['index-translate-9b:q4_k_m', 'Index-Translate-9B'], ['index-nativelong-9b-v1.1:q4_k_m', 'Index-Nailong-9B']]) {
+    const architecture = { ...fixture(), model, architecture: 'qwen35' };
+    assert.equal(isDense(architecture), false);
+    assert.deepEqual(architectureReferences(architecture).map((source) => source.url), [`https://huggingface.co/IndexTeam/${repo}/blob/main/config.json`]);
+  }
+});
+
 test('hidden request cancellation ignores late metadata and cleanup stops polling', async () => {
   const originalFetch = globalThis.fetch;
   let finish;

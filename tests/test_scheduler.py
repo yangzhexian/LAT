@@ -138,6 +138,7 @@ class EngineSchedulerTests(unittest.TestCase):
     def setUp(self):
         self.client = EchoClient()
         self.manager = Mock()
+        self.manager.serving_model.side_effect = self.client.resolve_model
         self.manager.ensure_server.return_value = self.client
         self.manager.require_ready_server.return_value = self.client
         self.engine = TranslationEngine(Settings(retry_on_bad_output=False), self.manager)

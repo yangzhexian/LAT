@@ -32,6 +32,9 @@ class Manager:
     def ensure_server(self, **_kwargs):
         return self.client
 
+    def serving_model(self):
+        return self.client.resolve_model()
+
 
 class SegmentTests(unittest.TestCase):
     def test_distinct_paragraphs_never_share_model_request(self):

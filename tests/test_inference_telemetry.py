@@ -138,6 +138,8 @@ class InferenceTelemetryTests(unittest.TestCase):
                 yield {"done": True, "done_reason": "stop", "inference_metrics": response_metrics(
                     {"usage": {"prompt_tokens": 10, "completion_tokens": 3}})}
         class Manager:
+            def serving_model(self):
+                return Client().resolve_model()
             def ensure_server(self, **_kwargs):
                 return Client()
         engine = TranslationEngine(Settings(), Manager())
@@ -149,7 +151,7 @@ class InferenceTelemetryTests(unittest.TestCase):
         self.assertEqual(snapshot["summary"]["completed_calls"], 2)
 
     def test_formula_only_document_does_not_count_as_model_inference(self):
-        engine = TranslationEngine(Settings(), object())
+        engine = TranslationEngine(Settings())
         result = engine.translate({"text": "$$x^2 + y^2 = z^2$$", "target_language": "English"})
         self.assertEqual(result.text, "$$x^2 + y^2 = z^2$$")
         self.assertEqual(engine.inference.snapshot()["summary"]["calls"], 0)

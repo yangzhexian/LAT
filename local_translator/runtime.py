@@ -250,6 +250,13 @@ class LlamaCppProcessManager:
             raise ModelNotReadyError("模型尚未启用或正在准备，请先在主窗口启用模型")
         return client
 
+    def serving_model(self) -> str:
+        """Identify the running server, or the model the next request will start."""
+        process, client = self.owned_process, self.client
+        if process is not None and client is not None and process.poll() is None:
+            return client.resolve_model()
+        return self.settings.model_name
+
     def load_model(self, model: str) -> LlamaServerClient:
         selected = get_model_variant(model)
         with self._operation_lock:
@@ -404,9 +411,10 @@ class LlamaCppProcessManager:
                 {
                     "name": variant.id,
                     "model": variant.id,
+                    "label": variant.label,
                     "size": variant.size,
                     "details": {
-                        "family": "Hy-MT2",
+                        "family": variant.family,
                         "parameter_size": variant.parameter_size,
                         "quantization_level": variant.quantization,
                         "format": "GGUF",

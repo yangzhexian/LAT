@@ -10,11 +10,11 @@ const fixtures = {
     export const ensureGateway = () => call("ensureGateway");
     export const invalidateGatewaySession = () => call("invalidateGatewaySession");
     export const getStatus = () => call("getStatus");
-    export const getDownloadEnvironment = async () => ({});
+    export const getDownloadEnvironment = async model => call("getDownloadEnvironment", model) ?? {};
     export const loadModel = (model) => call("loadModel", model);
     export const setTelemetryInterval = async () => {};
     export const cancelDownload = async () => {};
-    export const downloadModelStream = async () => {};
+    export const downloadModelStream = (...args) => call("downloadModelStream", ...args);
     export const selectDataDirectory = async () => {};
     export const setDataDirectory = async () => {};
     export const unloadModel = async () => {};`,
@@ -26,11 +26,10 @@ const fixtures = {
     globalThis.__appRecovery.listeners.set(name, callback);
     return () => globalThis.__appRecovery.listeners.delete(name);
   };`,
-  ModelSelector: `export function ModelSelector({onEnable, loading}) { return <button id="enable-model" disabled={loading} onClick={onEnable}>启用模型</button>; }`,
   TranslatorWorkspace: `import {useState} from "react";
     export function TranslatorWorkspace({status, setupContent, modelError}) {
       const [text, setText] = useState("");
-      return <div data-ready={String(status.ready)}><textarea value={text} onChange={e => setText(e.target.value)} />{setupContent}<p role="alert">{modelError}</p></div>;
+      return <div data-ready={String(status.ready)} data-active-model={status.active_model}><textarea value={text} onChange={e => setText(e.target.value)} />{setupContent}<p role="alert">{modelError}</p></div>;
     }`,
 };
 const outfile = "artifacts/validation/app-recovery-test.mjs";
@@ -70,9 +69,9 @@ test("gateway termination exposes reload action without unmounting the workspace
     assert.equal(document.querySelector("textarea"), source);
     assert.equal(source.value, "Preserve my work");
     assert.match(document.querySelector('[role="alert"]').textContent, /断开/);
-    assert.ok(document.getElementById("enable-model"));
+    assert.ok(document.querySelector(".enable-button"));
     assert.equal(document.querySelector('[data-ready]').dataset.ready, "false");
-    await React.act(async () => document.getElementById("enable-model").click());
+    await React.act(async () => document.querySelector(".enable-button").click());
     assert.equal(source.value, "Preserve my work");
     assert.equal(document.querySelector('[data-ready]').dataset.ready, "true");
     assert.deepEqual(calls, ["connect", "invalidate", "connect", "load:hy-mt2-1.8b:q8_0"]);
@@ -81,5 +80,81 @@ test("gateway termination exposes reload action without unmounting the workspace
     assert.equal(globalThis.__appRecovery.listeners.size, 0);
     dom.window.close();
     delete globalThis.__appRecovery;
+  }
+});
+
+const indexOptions = [
+  {id: "index-translate-9b:q4_k_m", label: "Index-Translate 9B (Q4_K_M)", size_gib: 5.38},
+  {id: "index-nativelong-9b-v1.1:q4_k_m", label: "Index-NativeLong 9B v1.1 (Q4_K_M)", size_gib: 5.24},
+].map(option => ({...option, parameter_size: "9B", quantization: "Q4_K_M", recommended_vram_gib: 10}));
+
+test("download and installed-model controls preserve the exact Index variant across refresh and activation", async t => {
+  for (const target of indexOptions) {
+    for (const mode of ["download", "installed"]) {
+      await t.test(target.id + " from " + mode, async () => {
+        const dom = new JSDOM('<div id="root"></div>', {url: "http://localhost"});
+        Object.assign(globalThis, {window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true});
+        const React = await import("react");
+        const {createRoot} = await import("react-dom/client");
+        const {default: App} = await import(pathToFileURL(resolve(outfile)).href);
+        const root = createRoot(document.getElementById("root"));
+        const previous = indexOptions.find(option => option !== target);
+        const installed = new Set(mode === "installed" ? [previous.id, target.id] : [previous.id]);
+        const calls = [];
+        let configured = previous.id;
+        let active = null;
+        let finishLoad;
+        globalThis.__appRecovery = {listeners: new Map(), api: {
+          getStatus: async () => ({
+            ready: !!active, active_model: active, running_models: active ? [{name: active}] : [],
+            runtime: {installed: true, verified: true}, model: {verified: installed.has(configured)}, resolved_model: configured,
+            models: [...installed].map(name => ({name, label: indexOptions.find(option => option.id === name).label})),
+          }),
+          getDownloadEnvironment: async () => ({status: "ready", models: indexOptions, recommended_model: previous.id}),
+          downloadModelStream: async (model, emit) => {
+            calls.push(["download", model]);
+            installed.add(model);
+            configured = model;
+            emit({type: "download", status: "complete"});
+            return "complete";
+          },
+          loadModel: model => {
+            calls.push(["load", model]);
+            return new Promise(resolve => { finishLoad = () => { active = model; resolve(); }; });
+          },
+        }};
+        try {
+          await React.act(async () => root.render(React.createElement(App)));
+          if (mode === "download") {
+            await React.act(async () => document.querySelector(".download-card > summary").click());
+            const picker = document.getElementById("download-model");
+            await React.act(async () => {
+              picker.value = target.id;
+              picker.dispatchEvent(new window.Event("change", {bubbles: true}));
+            });
+            await React.act(async () => document.querySelector(".service-pill button").click());
+            assert.equal(picker.selectedOptions[0].value, target.id);
+            assert.ok(picker.selectedOptions[0].textContent.startsWith(target.label));
+            await React.act(async () => document.querySelector(".download-button").click());
+          } else {
+            await React.act(async () => document.querySelector(".model-selection-card > summary").click());
+            const targetCard = [...document.querySelectorAll(".model-card")].find(card => card.querySelector("strong").textContent === target.label);
+            await React.act(async () => targetCard.click());
+            await React.act(async () => document.querySelector(".service-pill button").click());
+            assert.equal(document.querySelector(".model-selection-card summary strong").textContent, target.label);
+            await React.act(async () => document.querySelector(".enable-button").click());
+          }
+          assert.deepEqual(calls, mode === "download" ? [["download", target.id], ["load", target.id]] : [["load", target.id]]);
+          assert.equal(document.querySelector(".model-transition-note").textContent, target.id);
+          await React.act(async () => finishLoad());
+          assert.equal(document.querySelector("[data-ready]").dataset.activeModel, target.id);
+          assert.equal(document.querySelector(".select-screen"), null);
+        } finally {
+          await React.act(async () => root.unmount());
+          dom.window.close();
+          delete globalThis.__appRecovery;
+        }
+      });
+    }
   }
 });

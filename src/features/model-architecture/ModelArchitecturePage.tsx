@@ -3,7 +3,7 @@ import { getModelArchitecture } from "../../lib/api";
 import { EmptyState, Notice } from "../../components/Controls";
 import { architectureScrollContainer, architectureSignature, defaultArchitectureNavigation, defaultTensorNavigation, readArchitectureNavigation, writeArchitectureNavigation } from "../../lib/architectureNavigation";
 import {
-  actualLayerCount, architectureSource, formatNumber, formatParameters, gqaGroup, isDense, modelSource, teachingSteps,
+  actualLayerCount, architectureReferences, formatNumber, formatParameters, gqaGroup, isDense, isIndexHybrid, teachingSteps,
   type ArchitectureView, type DetailedArchitecture,
 } from "./architectureModel";
 import { ArchitectureArrow, ArchitectureConnections, ResidualSum, overviewFlowEdges, layerFlowEdges, type FlowEdge } from "./ArchitectureFlow";
@@ -36,15 +36,19 @@ function Spec({ name, value, title }: { name: string; value: string; title?: str
 }
 function Overview({ architecture, layer, step, navigate }: { architecture: DetailedArchitecture; layer: number; step: number; navigate: (view: ArchitectureView) => void }) {
   const actual = actualLayerCount(architecture);
+  const hybrid = isIndexHybrid(architecture);
   const container = useRef<HTMLDivElement>(null);
   return <div ref={container} data-flow-scope className="ma-overview-diagram ma-stacked-overview" data-step={step}>
     <ArchitectureConnections containerRef={container} edges={overviewFlowEdges(actual, step)} />
     <button type="button" className="ma-module ma-embedding-node" data-flow-node="embedding" data-active={step === 0} onClick={() => navigate({ level: "embedding", layer })}><Matrix name="LOOKUP" active={step === 0} /><small>01 EMBEDDING</small><strong>Token 嵌入</strong><span>{formatNumber(architecture.embedding_length)} 维</span><em>点击放大</em></button>
     {actual > 0 ? <section className="ma-layer-stack" aria-label={`Transformer 层结构，共 ${actual} 层`} data-flow-node="stack" data-active={step === 1}>
       {Array.from({ length: Math.min(2, actual - 1) }, (_, index) => <div className="ma-stack-back" key={index} aria-hidden="true" style={{ "--stack-depth": index + 1 } as CSSProperties} />)}
-      <div className="ma-stack-front"><header className="ma-stack-heading"><div><span className="ma-kicker">02 TRANSFORMER</span><h3>共享 Transformer 层结构</h3><p>{isDense(architecture) ? "Dense Decoder" : "通用结构示意"}，{actual > 1 ? "结构相似，各层参数独立" : "单层结构，参数独立"}</p></div><span className="ma-stack-count">×{formatNumber(actual)} 层</span></header>
+      <div className="ma-stack-front"><header className="ma-stack-heading"><div><span className="ma-kicker">02 TRANSFORMER</span>
+        <h3>{hybrid ? "混合注意力层" : "共享 Transformer 层结构"}</h3>
+        <p>{hybrid ? "每 4 层包含 3 层线性注意力和 1 层全注意力" : `${isDense(architecture) ? "Dense Decoder" : "通用结构示意"}，${actual > 1 ? "结构相似，各层参数独立" : "单层结构，参数独立"}`}</p>
+      </div><span className="ma-stack-count">{hybrid ? "共 " : "×"}{formatNumber(actual)} 层</span></header>
         <LayerDiagram architecture={architecture} layer={layer} step={-1} active={step === 1} navigate={navigate} />
-        <div className="ma-stack-footer"><span>共享计算结构，各层使用独立参数</span><button type="button" className="secondary-button" aria-label="查看层结构" onClick={() => navigate({ level: "layer", layer })}>查看层结构说明</button></div>
+        <div className="ma-stack-footer"><span>{hybrid ? "图示为全注意力路径，参数区可查看各层张量" : "共享计算结构，各层使用独立参数"}</span><button type="button" className="secondary-button" aria-label="查看层结构" onClick={() => navigate({ level: "layer", layer })}>查看层结构说明</button></div>
       </div>
     </section> : <EmptyState className="ma-stack-unavailable" title="层数未知">GGUF 未提供有效层数，无法展示或定位具体 Transformer 层。</EmptyState>}
     <button type="button" className="ma-module ma-output-node" data-flow-node="output" data-active={step >= 2} onClick={() => navigate({ level: "output", layer })}><span className="ma-output-symbol" aria-hidden="true"><i /><i /><i /><i /></span><small>03 OUTPUT</small><strong>输出 head</strong><span>词表 logits，采样</span><em>点击放大</em></button>
@@ -198,10 +202,10 @@ function ArchitectureExplorerSession({ architecture, connected, reduceMotion, si
     headingRef.current?.focus({ preventScroll: true });
     explorerRef.current?.scrollIntoView?.({ behavior: "auto", block: "start" });
   }, [view]);
-  const titles = { overview: "整体计算框架", layer: "共享层结构", attention: "注意力（Attention）", ffn: "前馈网络（FFN）", embedding: "嵌入查表（Embedding）", output: "输出投影与采样（Output）" };
+  const titles = { overview: "整体计算框架", layer: isIndexHybrid(architecture) ? "全注意力层示意" : "共享层结构", attention: "注意力（Attention）", ffn: "前馈网络（FFN）", embedding: "嵌入查表（Embedding）", output: "输出投影与采样（Output）" };
   const isLayer = view.level === "layer" || view.level === "attention" || view.level === "ffn";
   return <div className="ma-explorer" ref={explorerRef} data-motion={animating ? "playing" : "paused"} data-level={view.level}>
-    <nav className="ma-breadcrumb" aria-label="架构层级"><button type="button" onClick={() => navigate({ level: "overview", layer: view.layer })} aria-current={view.level === "overview" ? "page" : undefined}>模型框架</button>{isLayer && <><ArchitectureArrow direction="chevron" size={12} /><button type="button" onClick={() => navigate({ level: "layer", layer: view.layer })} aria-current={view.level === "layer" ? "page" : undefined}>共享层结构</button></>}{view.level !== "overview" && view.level !== "layer" && <><ArchitectureArrow direction="chevron" size={12} /><span aria-current="page">{titles[view.level]}</span></>}</nav>
+    <nav className="ma-breadcrumb" aria-label="架构层级"><button type="button" onClick={() => navigate({ level: "overview", layer: view.layer })} aria-current={view.level === "overview" ? "page" : undefined}>模型框架</button>{isLayer && <><ArchitectureArrow direction="chevron" size={12} /><button type="button" onClick={() => navigate({ level: "layer", layer: view.layer })} aria-current={view.level === "layer" ? "page" : undefined}>{titles.layer}</button></>}{view.level !== "overview" && view.level !== "layer" && <><ArchitectureArrow direction="chevron" size={12} /><span aria-current="page">{titles[view.level]}</span></>}</nav>
     <section className="ma-canvas" aria-label={titles[view.level]}><header className="ma-canvas-heading"><div><span className="ma-kicker">{view.level === "overview" ? "MODEL ATLAS" : "COMPUTATION CLOSE-UP"}</span><h2 ref={headingRef} tabIndex={-1}>{titles[view.level]}</h2></div><span className="ma-teaching-badge">结构教学动画</span></header>
       <div id={regionId} className="ma-diagram-stage" key={view.level}>
         {view.level === "overview" && <Overview architecture={architecture} layer={view.layer} step={current} navigate={navigate} />}
@@ -216,7 +220,7 @@ function ArchitectureExplorerSession({ architecture, connected, reduceMotion, si
       <div className="ma-step-explanation" aria-live="polite"><strong>{steps[current].name}</strong><p>{steps[current].description}</p></div>
     </section>
     {(isLayer || view.level === "overview") && actual > 0 && <TensorWeightsPanel architecture={architecture} layer={view.layer} navigation={tensor} onNavigationChange={setTensor} onLayerChange={(layer) => { setView((previous) => ({ ...previous, layer })); setTensor(defaultTensorNavigation()); }} />}
-    <p className="ma-accuracy-note">维度与层数来自所选本地 GGUF。动画、矩阵纹理、候选条形与 token 占位是计算原理示意；没有读取权重值、激活值、实时逐层时序或注意力热力图。{!isDense(architecture) && " 当前架构身份尚未确认为 Hunyuan Dense，专属计算细节保留为通用示意。"}</p>
+    <p className="ma-accuracy-note">维度与层数来自所选本地 GGUF。动画、矩阵纹理、候选条形与 token 占位是计算原理示意；没有读取权重值、激活值、实时逐层时序或注意力热力图。{!isDense(architecture) && " 此处展示通用计算示意，专属结构请参考模型配置。"}</p>
   </div>;
 }
 
@@ -250,9 +254,13 @@ export function ModelArchitecturePage({ interval = 2, reduceMotion = false }: { 
     void poll();
     return () => { stopped = true; clearTimeout(timer); active?.abort(); document.removeEventListener("visibilitychange", visibility); };
   }, [interval]);
+  const references = architectureReferences(architecture);
   return <div className="model-architecture-page">
     {error && <Notice className="ma-notice" tone="error">{error}</Notice>}
     {architecture?.available ? <><section className="ma-model-identity"><div><strong>{architecture.name || architecture.model}</strong><span>{architecture.model}，{architecture.architecture || "架构类型未知"}</span></div><Specs><Spec name="层数" value={formatNumber(architecture.block_count)} /><Spec name="隐藏维度" value={formatNumber(architecture.embedding_length)} /><Spec name="Q / KV heads" value={`${formatNumber(architecture.attention_heads)} / ${formatNumber(architecture.kv_heads)}`} /><Spec name="存储参数" value={formatParameters(architecture.parameter_count)} title="GGUF 存储张量元素总数，不等于活跃参数" /><Spec name="训练上下文" value={formatNumber(architecture.context_length)} title="GGUF 训练上下文容量，不是当前运行 num_ctx" /><Spec name="量化" value={architecture.quantization || "—"} /></Specs></section><ArchitectureExplorer architecture={architecture} connected={connected} reduceMotion={reduceMotion} /></> : <EmptyState className="ma-unavailable" title={loaded ? "暂未读取模型结构" : "正在读取模型结构…"}>{architecture?.message || (loaded ? "选中模型的本地 GGUF 元数据暂不可用，或当前网关尚未提供架构信息。不会猜测层数或矩阵维度。" : "无需开始翻译，读取本地模型描述即可查看架构。")}</EmptyState>}
-    <footer className="ma-sources"><span>计算路径参考</span><a href={architectureSource} target="_blank" rel="noreferrer">Hunyuan Dense 官方实现</a><a href={/7b/i.test(architecture?.model ?? "") ? modelSource.replace("1.8B", "7B") : modelSource} target="_blank" rel="noreferrer">Tencent {/7b/i.test(architecture?.model ?? "") ? "7B" : "1.8B"} 参考配置</a></footer>
+    {references.length > 0 && <footer className="ma-sources">
+      <span>计算路径参考</span>
+      {references.map((reference) => <a key={reference.url} href={reference.url} target="_blank" rel="noreferrer">{reference.label}</a>)}
+    </footer>}
   </div>;
 }

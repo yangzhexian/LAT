@@ -6,9 +6,11 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
+from local_translator.catalog import INDEX_NATIVELONG_ID, INDEX_TRANSLATE_ID, get_model_variant
 from local_translator.config import Settings
 from local_translator.engine import TranslationRequestError
 from local_translator.errors import ModelNotReadyError
+from local_translator.llama_client import LlamaServerClient
 from local_translator.server import App, RequestHandler
 
 
@@ -45,6 +47,43 @@ class ServerTests(unittest.TestCase):
         with urllib.request.urlopen(request) as response:
             body = json.loads(response.read().decode())
         self.assertEqual(body["choices"][0]["message"]["content"], "Hello")
+
+    def test_openai_model_identity_matches_active_server_for_json_and_sse(self):
+        app = self.httpd.app
+        app.settings.model_name = INDEX_NATIVELONG_ID
+        manager = app.engine.manager
+        manager.client = LlamaServerClient("http://127.0.0.1:1", app.settings)
+        manager.owned_process = Mock()
+        manager.owned_process.poll.return_value = None
+        app.settings.model_name = INDEX_TRANSLATE_ID
+        headers = {"Authorization": "Bearer test-api-key", "Content-Type": "application/json"}
+        endpoint = self.url + "/v1/chat/completions"
+        with urllib.request.urlopen(urllib.request.Request(self.url + "/v1/models", headers=headers)) as response:
+            self.assertEqual([item["id"] for item in json.load(response)["data"]], [INDEX_NATIVELONG_ID])
+        for streaming in (False, True):
+            body = {"text": "$x$", "stream": streaming, "model": INDEX_TRANSLATE_ID}
+            request = urllib.request.Request(endpoint, data=json.dumps(body).encode(), headers=headers)
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(request)
+            with raised.exception as response:
+                self.assertEqual(response.code, 400)
+                error = json.load(response)["error"]
+                self.assertEqual(error["code"], "model_mismatch")
+                self.assertIn(INDEX_NATIVELONG_ID, error["message"])
+        app.engine.translate.assert_not_called()
+        del app.engine.translate
+        for model, streaming in (("local", False), (INDEX_NATIVELONG_ID, True)):
+            body = {"text": "$x$", "target_language": "Chinese", "stream": streaming, "model": model}
+            request = urllib.request.Request(endpoint, data=json.dumps(body).encode(), headers=headers)
+            with urllib.request.urlopen(request) as response:
+                if streaming:
+                    payloads = [json.loads(line[6:]) for line in response.read().decode().splitlines()
+                                if line.startswith("data: {")]
+                    self.assertEqual(payloads[0]["choices"][0]["delta"], {"role": "assistant"})
+                    self.assertEqual(payloads[-1]["choices"][0]["finish_reason"], "stop")
+                    self.assertTrue(all(item["model"] == INDEX_NATIVELONG_ID for item in payloads))
+                else:
+                    self.assertEqual(json.load(response)["model"], INDEX_NATIVELONG_ID)
 
     def test_translation_success_response_remains_compatible(self):
         request = urllib.request.Request(self.url + "/translate",
@@ -221,16 +260,20 @@ class ServerTests(unittest.TestCase):
 
     def test_architecture_conditional_get_and_cors_avoid_copy_and_serialization(self):
         app = self.httpd.app
+        app.settings.model_name = INDEX_TRANSLATE_ID
+        app.engine.manager.serving_model = Mock(return_value=INDEX_NATIVELONG_ID)
         app.telemetry.snapshot = Mock(side_effect=AssertionError("architecture must not read GPU"))
         app.engine.inference.snapshot = Mock(side_effect=AssertionError("architecture must not read inference"))
         headers = {"Authorization": "Bearer test-admin-secret", "Origin": "http://tauri.localhost"}
-        with patch('local_translator.model_metadata.read_architecture', return_value={"model": "fixture", "block_tensors": []}):
+        with patch('local_translator.model_metadata.read_architecture', return_value={"model": "fixture", "block_tensors": []}) as read:
             request = urllib.request.Request(self.url + "/admin/architecture", headers=headers)
             with urllib.request.urlopen(request) as response:
                 etag = response.headers['ETag']
                 self.assertEqual(json.loads(response.read()), {"architecture": {"model": "fixture", "block_tensors": []}})
                 self.assertIn("ETag", response.headers['Access-Control-Expose-Headers'])
                 self.assertIn("If-None-Match", response.headers['Access-Control-Allow-Headers'])
+                expected_path = app.settings.resolved_model_dir / get_model_variant(INDEX_NATIVELONG_ID).filename
+                read.assert_called_once_with(expected_path, INDEX_NATIVELONG_ID)
             with patch('local_translator.model_metadata.copy.deepcopy', side_effect=AssertionError("must not copy")), patch('local_translator.model_metadata.json.dumps', side_effect=AssertionError("must not serialize")):
                 request = urllib.request.Request(self.url + "/admin/architecture", headers={**headers, "If-None-Match": etag})
                 with self.assertRaises(urllib.error.HTTPError) as raised:

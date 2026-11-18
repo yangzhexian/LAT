@@ -106,9 +106,9 @@ export default function App() {
   }
 
   async function refreshSetup() {
-    const next = await refresh();
+    await refresh();
     try {
-      const environment = await getDownloadEnvironment(next.resolved_model || downloadModel);
+      const environment = await getDownloadEnvironment(downloadModel);
       setDownload((current) => ({ ...current, environment }));
       if (!downloadModel && environment.recommended_model) {
         setDownloadModel(environment.recommended_model);
@@ -263,7 +263,7 @@ export default function App() {
     }
   }
 
-  async function downloadHyModel() {
+  async function downloadSelectedModel() {
     cancelRequestedRef.current = false;
     setBusy(true);
     setDownload((current) => ({
@@ -327,6 +327,7 @@ export default function App() {
         }));
         return;
       }
+      setSelectedModel(downloadModel);
       setModelTransition("loading");
       await loadModel(downloadModel);
       const next = await refresh();
@@ -339,7 +340,6 @@ export default function App() {
         return;
       }
       setStatus(next);
-      setSelectedModel(downloadModel);
       setScreen("translator");
     } catch (reason) {
       setDownload((current) => ({
@@ -389,7 +389,7 @@ export default function App() {
         onSelect={setSelectedModel}
         onSelectDownloadModel={setDownloadModel}
         onEnable={() => void enableSelectedModel()}
-        onDownload={() => void downloadHyModel()}
+        onDownload={() => void downloadSelectedModel()}
         onCancelDownload={() => void stopDownload()}
         onOpenCustomDirectory={toggleCustomDirectory}
         onDirectoryDraftChange={setDirectoryDraft}

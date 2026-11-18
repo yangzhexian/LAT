@@ -2,11 +2,13 @@ import hashlib
 import tempfile
 import urllib.error
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from local_translator.catalog import DownloadAsset, get_model_variant
+from local_translator.catalog import DownloadAsset, INDEX_NATIVELONG_ID, INDEX_TRANSLATE_ID, MODEL_CATALOG, get_model_variant
 from local_translator.config import Settings
+from local_translator.engine import TranslationEngine, TranslationRequestError
 from local_translator.errors import LlamaError, ModelNotReadyError
 from local_translator.runtime import LlamaCppProcessManager
 from local_translator.llama_client import LlamaServerClient
@@ -34,6 +36,49 @@ class FakeResponse:
 
 
 class RuntimeDownloadTests(unittest.TestCase):
+    def test_document_plan_and_resume_follow_running_model_after_download(self):
+        settings = Settings(model_name=INDEX_NATIVELONG_ID)
+        engine = TranslationEngine(settings)
+        manager = engine.manager
+        manager.client = LlamaServerClient("http://127.0.0.1:1", settings)
+        manager.owned_process = Mock()
+        manager.owned_process.poll.return_value = None
+        settings.model_name = INDEX_TRANSLATE_ID
+        body = {"text": "First paragraph.\n\nSecond paragraph.", "target_language": "Chinese"}
+        stream = engine.translate_stream(body)
+        try:
+            plan = next(stream)
+        finally:
+            stream.close()
+        self.assertEqual((plan["model"], plan["total_chunks"]), (INDEX_NATIVELONG_ID, 1))
+        settings.model_name = "hy-mt2-1.8b:q8_0"
+        job = engine._get_job(dict(body, job_id=plan["job_id"]))
+        self.assertEqual(job.model, INDEX_NATIVELONG_ID)
+        manager.owned_process.poll.return_value = 1
+        with self.assertRaises(TranslationRequestError) as raised:
+            engine._get_job(dict(body, job_id=job.id))
+        self.assertEqual(raised.exception.code, "checkpoint_mismatch")
+        new_job = engine._get_job(body)
+        self.assertEqual((new_job.model, len(new_job.queue)), (settings.model_name, 2))
+
+    def test_restart_cannot_translate_existing_job_with_newly_configured_model(self):
+        settings = Settings(model_name=INDEX_NATIVELONG_ID)
+        engine = TranslationEngine(settings)
+        engine.manager.client = LlamaServerClient("http://127.0.0.1:1", settings)
+        engine.manager.owned_process = Mock()
+        engine.manager.owned_process.poll.return_value = None
+        settings.model_name = INDEX_TRANSLATE_ID
+        replacement = LlamaServerClient("http://127.0.0.1:2", settings)
+        replacement.chat_stream = Mock()
+        engine.manager.ensure_server = Mock(return_value=replacement)
+        stream = engine.translate_stream({"text": "A whole sentence.", "target_language": "Chinese"})
+        plan = next(stream)
+        with self.assertRaises(TranslationRequestError) as raised:
+            list(stream)
+        self.assertEqual(raised.exception.code, "model_mismatch")
+        self.assertEqual(engine._jobs[plan["job_id"]].completed, [])
+        replacement.chat_stream.assert_not_called()
+
     def test_install_selection_keeps_running_model_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = Settings(runtime_root=directory)
@@ -78,6 +123,29 @@ class RuntimeDownloadTests(unittest.TestCase):
 
         self.assertTrue(assets[0].url.startswith("https://hf-mirror.com/"))
         self.assertTrue(assets[1].url.startswith("https://huggingface.co/"))
+
+    def test_index_variants_download_from_pinned_sources_and_are_discovered_separately(self):
+        variants = (get_model_variant(INDEX_TRANSLATE_ID), get_model_variant(INDEX_NATIVELONG_ID))
+        payloads = {variant.id: variant.id.encode() for variant in variants}
+        for variant in variants:
+            primary, backup = variant.assets
+            self.assertRegex(primary.url, r"^https://modelscope\.cn/models/IndexTeam/.+/resolve/[0-9a-f]{40}/")
+            self.assertRegex(backup.url, r"^https://huggingface\.co/IndexTeam/.+/resolve/[0-9a-f]{40}/")
+            self.assertEqual((primary.name, primary.size, primary.sha256), (backup.name, backup.size, backup.sha256))
+        # Exercise real download/verification/discovery with small payloads.
+        fixtures = tuple(replace(variant, size=len(payloads[variant.id]),
+                                 sha256=hashlib.sha256(payloads[variant.id]).hexdigest()) for variant in variants)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(MODEL_CATALOG, {v.id: v for v in fixtures}), \
+                patch("local_translator.runtime.MODEL_VARIANTS", fixtures):
+            manager = LlamaCppProcessManager(Settings(runtime_root=directory))
+            manager._server_executable = Mock(return_value=Path(directory) / "llama-server.exe")
+            for variant in fixtures:
+                with patch("local_translator.downloader.urllib.request.urlopen", return_value=FakeResponse(payloads[variant.id])):
+                    events = list(manager.install_stream(variant.id))
+                self.assertEqual(events[-1]["status"], "complete")
+                self.assertEqual(manager.settings.resolved_model_path.name, variant.filename)
+            installed = {m["name"]: m["details"]["family"] for m in manager.status()["models"]}
+            self.assertEqual(installed, {INDEX_TRANSLATE_ID: "Index-Translate", INDEX_NATIVELONG_ID: "Index-NativeLong"})
 
     def test_checksum_mismatch_removes_partial_file(self):
         payload = b"corrupt archive"
