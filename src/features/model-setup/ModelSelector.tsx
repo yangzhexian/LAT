@@ -1,6 +1,5 @@
 import { Button } from "../../components/Controls";
 import { useEffect, useState } from "react";
-import { formatBytes } from "../../lib/text";
 import type { DownloadState, LocalStatus, ModelOption } from "../../types";
 
 interface ModelSelectorProps {
@@ -26,8 +25,13 @@ interface ModelSelectorProps {
   onRefresh: () => void;
 }
 
+function formatModelSize(bytes?: number): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "未知大小";
+  return (bytes / 1024 ** 3).toFixed(2) + " GiB";
+}
+
 function optionLabel(option: ModelOption): string {
-  return option.label + "，" + option.size_gib.toFixed(2) + " GiB";
+  return option.label + "，" + formatModelSize(option.size_bytes ?? option.size_gib * 1024 ** 3);
 }
 
 export function ModelSelector({
@@ -95,7 +99,7 @@ export function ModelSelector({
             <div>
               <strong>{selectedLocalModel?.label || selectedLocalModel?.name || "请选择模型"}</strong>
               <small>
-                {selectedLocalModel?.size ? formatBytes(selectedLocalModel.size) : "未知大小"}，GGUF
+                {formatModelSize(selectedLocalModel?.size)}，GGUF
               </small>
             </div>
             <span className="collapsible-chevron" aria-hidden="true" />
@@ -114,7 +118,7 @@ export function ModelSelector({
                 <span className="status-dot model-status-dot" aria-hidden="true" />
                 <span className="model-copy">
                   <strong>{model.label || model.name}</strong>
-                  <small>{model.size ? formatBytes(model.size) : "未知大小"}，GGUF</small>
+                  <small>{formatModelSize(model.size)}，GGUF</small>
                 </span>
               </Button>
             ))}

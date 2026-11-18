@@ -84,8 +84,8 @@ test("gateway termination exposes reload action without unmounting the workspace
 });
 
 const indexOptions = [
-  {id: "index-translate-9b:q4_k_m", label: "Index-Translate 9B (Q4_K_M)", size_gib: 5.38},
-  {id: "index-nativelong-9b-v1.1:q4_k_m", label: "Index-NativeLong 9B v1.1 (Q4_K_M)", size_gib: 5.24},
+  {id: "index-translate-9b:q4_k_m", label: "Index-Translate 9B (Q4_K_M)", size_gib: 5.38, size_bytes: 5780090304},
+  {id: "index-nativelong-9b-v1.1:q4_k_m", label: "Index-NativeLong 9B v1.1 (Q4_K_M)", size_gib: 5.24, size_bytes: 5629108800},
 ].map(option => ({...option, parameter_size: "9B", quantization: "Q4_K_M", recommended_vram_gib: 10}));
 
 test("download and installed-model controls preserve the exact Index variant across refresh and activation", async t => {
@@ -108,7 +108,7 @@ test("download and installed-model controls preserve the exact Index variant acr
           getStatus: async () => ({
             ready: !!active, active_model: active, running_models: active ? [{name: active}] : [],
             runtime: {installed: true, verified: true}, model: {verified: installed.has(configured)}, resolved_model: configured,
-            models: [...installed].map(name => ({name, label: indexOptions.find(option => option.id === name).label})),
+            models: indexOptions.filter(option => installed.has(option.id)).map(option => ({name: option.id, label: option.label, size: option.size_bytes})),
           }),
           getDownloadEnvironment: async () => ({status: "ready", models: indexOptions, recommended_model: previous.id}),
           downloadModelStream: async (model, emit) => {
@@ -134,14 +134,16 @@ test("download and installed-model controls preserve the exact Index variant acr
             });
             await React.act(async () => document.querySelector(".service-pill button").click());
             assert.equal(picker.selectedOptions[0].value, target.id);
-            assert.ok(picker.selectedOptions[0].textContent.startsWith(target.label));
+            assert.equal(picker.selectedOptions[0].textContent, target.label + "，" + target.size_gib + " GiB");
             await React.act(async () => document.querySelector(".download-button").click());
           } else {
             await React.act(async () => document.querySelector(".model-selection-card > summary").click());
             const targetCard = [...document.querySelectorAll(".model-card")].find(card => card.querySelector("strong").textContent === target.label);
+            assert.equal(targetCard.querySelector("small").textContent, target.size_gib + " GiB，GGUF");
             await React.act(async () => targetCard.click());
             await React.act(async () => document.querySelector(".service-pill button").click());
             assert.equal(document.querySelector(".model-selection-card summary strong").textContent, target.label);
+            assert.equal(document.querySelector(".model-selection-card summary small").textContent, target.size_gib + " GiB，GGUF");
             await React.act(async () => document.querySelector(".enable-button").click());
           }
           assert.deepEqual(calls, mode === "download" ? [["download", target.id], ["load", target.id]] : [["load", target.id]]);

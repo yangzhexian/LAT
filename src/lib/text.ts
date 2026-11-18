@@ -45,15 +45,3 @@ export function normalizeForTranslation(value: string, removeLineBreaks: boolean
     .join("\n\n");
   return restoreFormulas(normalized, protectedText.formulas);
 }
-
-export function formatBytes(value?: number): string {
-  if (!value) return "未知大小";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let index = 0;
-  let size = value;
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024;
-    index += 1;
-  }
-  return `${size.toFixed(index > 1 ? 1 : 0)} ${units[index]}`;
-}
