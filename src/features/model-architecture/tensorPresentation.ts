@@ -1,6 +1,19 @@
 import type { BlockTensor } from "./architectureModel";
 
 const roles = [
+  { key: "nextn.eh_proj", label: "嵌入与隐藏态投影", group: "附加预测块", description: "在预测块中合并词嵌入与隐藏表示。" },
+  { key: "nextn.enorm", label: "嵌入归一化", group: "附加预测块", description: "在合并前归一化词嵌入。" },
+  { key: "nextn.hnorm", label: "隐藏态归一化", group: "附加预测块", description: "在合并前归一化隐藏表示。" },
+  { key: "nextn.shared_head_norm", label: "预测输出归一化", group: "附加预测块", description: "在词表投影前归一化预测块的隐藏表示。" },
+  { key: "attn_qkv", label: "QKV 联合投影", group: "线性注意力", description: "从同一输入生成查询、键和值，供卷积和状态更新使用。" },
+  { key: "attn_gate", label: "输出门投影", group: "线性注意力", description: "从隐藏表示计算控制输出的门控分支。" },
+  { key: "ssm_conv1d", label: "一维卷积核", group: "线性注意力", description: "沿序列方向混合相邻位置的查询、键和值。" },
+  { key: "ssm_alpha", label: "衰减门投影", group: "线性注意力", description: "为各头计算影响旧状态保留程度的系数。" },
+  { key: "ssm_dt", label: "时间步长", group: "线性注意力", description: "在计算状态衰减前调整步长。" },
+  { key: "ssm_a", label: "状态衰减", group: "线性注意力", description: "参与计算递归状态随时间的衰减。" },
+  { key: "ssm_beta", label: "更新门投影", group: "线性注意力", description: "从当前输入计算状态更新的强度。" },
+  { key: "ssm_norm", label: "输出归一化", group: "线性注意力", description: "对线性注意力的输出执行归一化。" },
+  { key: "ssm_out", label: "状态输出投影", group: "线性注意力", description: "将门控后的结果投影回隐藏维度。" },
   { key: "attn_q", label: "Q 投影", group: "Attention", description: "Query 投影参数，用于构造查询表示。" },
   { key: "attn_k", label: "K 投影", group: "Attention", description: "Key 投影参数，用于构造上下文匹配的键。" },
   { key: "attn_v", label: "V 投影", group: "Attention", description: "Value 投影参数，用于构造被注意力加权的内容。" },
@@ -12,6 +25,7 @@ const roles = [
   { key: "attn_q_norm", label: "Q 归一化", group: "Norm", description: "Query 归一化的参数向量。" },
   { key: "attn_k_norm", label: "K 归一化", group: "Norm", description: "Key 归一化的参数向量。" },
   { key: "ffn_norm", label: "FFN 归一化", group: "Norm", description: "前馈网络前归一化的参数向量。" },
+  { key: "post_attention_norm", label: "前馈输入归一化", group: "Norm", description: "注意力残差合并后，用于归一化前馈网络的输入。" },
 ];
 
 export function tensorRole(name: string) {

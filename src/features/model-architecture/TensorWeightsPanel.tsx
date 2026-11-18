@@ -50,8 +50,11 @@ export function TensorWeightsPanel({ architecture, layer, navigation, onNavigati
     setView(next === 0 ? "matrix" : "list"); tabRefs.current[next]?.focus();
   }
   return <section className="ma-tensors ma-weights" aria-label={`第 ${layer} 层参数`}>
-    {onLayerChange && actualLayerCount(architecture) > 0 && <div className="ma-parameter-selector"><div><strong>独立参数检查器</strong><p>各层结构共用，存储参数独立。切换编号只检查该层参数。</p></div><label className="ma-layer-select">参数层<input type="number" min="1" max={actualLayerCount(architecture)} value={layer} aria-label="选择参数层编号" onChange={(event) => { const next = Number(event.target.value); if (Number.isSafeInteger(next) && next >= 1 && next <= actualLayerCount(architecture)) onLayerChange(next); }} /><span>共 {formatNumber(actualLayerCount(architecture))} 层</span></label></div>}
-    <header className="ma-weights-heading"><div><span className="ma-kicker">PARAMETER BLUEPRINT</span><h3>第 {layer} 层，参数结构</h3></div>
+    <header className="ma-weights-heading"><div><span className="ma-kicker">Parameter Blueprint</span><h3>参数结构</h3></div>
+      {onLayerChange && actualLayerCount(architecture) > 0 && <label className="ma-layer-select">参数层<input type="number" min="1" max={actualLayerCount(architecture)} value={layer} aria-label="选择参数层编号" onChange={(event) => {
+        const next = event.currentTarget.valueAsNumber;
+        if (Number.isSafeInteger(next) && next >= 1 && next <= actualLayerCount(architecture)) onLayerChange(next);
+      }} /><span>/ {formatNumber(actualLayerCount(architecture))}</span></label>}
       {tensors.length > 0 && <div className="ma-weight-view-tabs" role="tablist" aria-label="参数展示方式">{(["matrix", "list"] as const).map((value, index) => <button type="button" key={value} ref={(element) => { tabRefs.current[index] = element; }} role="tab" id={`${panelId}-${value}-tab`} aria-controls={`${panelId}-${value}-panel`} aria-selected={view === value} tabIndex={view === value ? 0 : -1} onClick={() => setView(value)} onKeyDown={(event) => tabKey(event, index)}>{value === "matrix" ? "矩阵视图" : "张量列表"}</button>)}</div>}
     </header>
     {tensors.length ? <>

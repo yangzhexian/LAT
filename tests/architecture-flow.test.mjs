@@ -54,8 +54,8 @@ test('stack overview connects embedding, one complete repeated layer and output 
   assert.deepEqual(edges.map((edge) => [edge.from, edge.to]), [['embedding', 'stack'], ['stack', 'output'], ['output', 'embedding']]);
   assert.deepEqual(overviewFlowEdges(0), []);
   const rectangles = { embedding: { left: 200, top: 0, width: 200, height: 100 }, stack: { left: 0, top: 150, width: 600, height: 500 }, output: { left: 200, top: 700, width: 200, height: 100 } };
-  assert.equal(connectionPath(edges[0], rectangles), 'M300,100 V125 H300 V150');
-  assert.equal(connectionPath(edges[2], rectangles), 'M400,750 H618 V50 H400', 'feedback runs outside the wide layer page rather than crossing its contents');
+  assert.equal(connectionPath(edges[0], rectangles), 'M300,100 L300,150');
+  assert.match(connectionPath(edges[2], rectangles), /^M400,750 .*Q618,750 .*Q618,50 .*L400,50$/, 'feedback rounds both corners beyond the wide layer');
   const h = await harness({ architecture: fixture(), reduceMotion: true });
   try {
     assert.equal(document.querySelectorAll('.ma-layer-diagram').length, 1);
@@ -78,10 +78,10 @@ test('stack overview connects embedding, one complete repeated layer and output 
 test('automatic connections follow stacked compact nodes without changing explicit residual ports', async () => {
   const { connectionPath } = await load();
   const rectangles = { activation: { left: 50, top: 20, width: 100, height: 60 }, down: { left: 40, top: 120, width: 120, height: 100 } };
-  assert.equal(connectionPath({ id: 'compact-ffn', from: 'activation', to: 'down' }, rectangles), 'M100,80 V100 H100 V120', 'compact activation exits below and enters down projection from above');
-  assert.equal(connectionPath({ id: 'upward', from: 'down', to: 'activation' }, rectangles), 'M100,120 V100 H100 V80');
-  assert.equal(connectionPath({ id: 'explicit-residual', from: 'activation', to: 'down', source: 'left', target: 'left', route: 'left', kind: 'residual', offset: 10 }, rectangles), 'M50,50 H30 V170 H40', 'explicit side ports remain intact');
-  assert.equal(connectionPath({ id: 'wide', from: 'activation', to: 'down' }, { ...rectangles, down: { left: 200, top: 20, width: 120, height: 60 } }), 'M150,50 H175 V50 H200', 'wide layouts keep horizontal ports');
+  assert.equal(connectionPath({ id: 'compact-ffn', from: 'activation', to: 'down' }, rectangles), 'M100,80 L100,120', 'compact activation exits below and enters down projection from above');
+  assert.equal(connectionPath({ id: 'upward', from: 'down', to: 'activation' }, rectangles), 'M100,120 L100,80');
+  assert.match(connectionPath({ id: 'explicit-residual', from: 'activation', to: 'down', source: 'left', target: 'left', route: 'left', kind: 'residual', offset: 10 }, rectangles), /^M50,50 .*Q30,50 .*Q30,170 .*L40,170$/, 'explicit side ports remain intact');
+  assert.equal(connectionPath({ id: 'wide', from: 'activation', to: 'down' }, { ...rectangles, down: { left: 200, top: 20, width: 120, height: 60 } }), 'M150,50 L200,50', 'wide layouts keep horizontal ports');
 });
 
 test('layer main route and both residuals join the actual sum nodes', async () => {
@@ -93,8 +93,8 @@ test('layer main route and both residuals join the actual sum nodes', async () =
   assert.deepEqual(main.map((edge) => edge.to), sequence.slice(1));
   assert.deepEqual(edges.filter((edge) => edge.kind === 'residual').map((edge) => [edge.from, edge.to]), [['input', 'sum-1'], ['sum-1', 'sum-2']]);
   const rectangles = { input: { left: 20, top: 50, width: 50, height: 80 }, 'sum-1': { left: 250, top: 60, width: 26, height: 26 }, 'sum-2': { left: 100, top: 200, width: 26, height: 26 } };
-  assert.equal(connectionPath(edges.find((edge) => edge.id === 'input-residual'), rectangles), 'M45,50 V25 H263 V60');
-  assert.equal(connectionPath(edges.find((edge) => edge.id === 'ffn-residual'), rectangles), 'M276,73 H294 V244 H113 V226');
+  assert.match(connectionPath(edges.find((edge) => edge.id === 'input-residual'), rectangles), /^M45,50 .*Q45,25 .*Q263,25 .*L263,60$/);
+  assert.match(connectionPath(edges.find((edge) => edge.id === 'ffn-residual'), rectangles), /^M276,73 .*Q294,73 .*Q294,244 .*Q113,244 .*L113,226$/);
   const h = await harness({ architecture: fixture(), reduceMotion: true });
   try {
     await h.enterLayer(32);
@@ -102,6 +102,72 @@ test('layer main route and both residuals join the actual sum nodes', async () =
     assert.equal(document.querySelector('[data-flow-node="sum-1"]').tagName.toLowerCase(), 'circle');
     assert.equal(document.querySelector('[data-flow-node="sum-2"]').tagName.toLowerCase(), 'circle');
     assert.equal(document.querySelectorAll('.ma-connections > path[data-kind="residual"]').length, 2);
+  } finally { await h.close(); }
+});
+
+test('unequal nodes meet on a straight port and compact residuals bypass intervening cards', async () => {
+  const { connectionPath, layerFlowEdges } = await load();
+  const edges = layerFlowEdges();
+  const route = (id, rectangles) => connectionPath(edges.find((edge) => edge.id === id), rectangles);
+  const card = { left: 180, top: 40, width: 120, height: 100 };
+  const sum = { left: 100, top: 55, width: 26, height: 26 };
+  assert.equal(route('ffn-to-sum', { ffn: card, 'sum-2': sum }), 'M180,68 L126,68');
+  assert.match(connectionPath({ id: 'fork', from: 'a', to: 'b' }, {
+    a: { left: 0, top: 0, width: 40, height: 30 }, b: { left: 90, top: 50, width: 40, height: 30 },
+  }), /^M40,15 C65,15 65,65 90,65$/, 'separated ports connect with one smooth curve');
+  const narrow = {
+    input: { left: 25, top: 0, width: 90, height: 30 },
+    attention: { left: 25, top: 60, width: 90, height: 30 },
+    'sum-1': { left: 57, top: 130, width: 26, height: 26 },
+    'norm-2': { left: 25, top: 180, width: 90, height: 35 },
+    'sum-2': { left: 57, top: 240, width: 26, height: 26 },
+  };
+  assert.equal(route('sum-to-ffn-norm', narrow), 'M70,156 L70,180');
+  assert.match(route('input-residual', narrow), /^M25,15 .*Q0,15 .*Q0,143 .*L57,143$/);
+  assert.match(route('ffn-residual', narrow), /^M83,143 .*Q133,143 .*Q133,253 .*L83,253$/);
+});
+
+test('edge details preview on hover or focus, pin by click or keyboard, and dismiss without navigating', async () => {
+  const h = await harness({ architecture: fixture(), reduceMotion: true }, (surface) => {
+    surface.Element.prototype.getBoundingClientRect = function () {
+      const name = this.getAttribute('data-flow-node');
+      if (!name) return { left: 0, top: 0, width: 640, height: 400 };
+      return { left: 45, top: name === 'output' ? 240 : 40, width: 110, height: 80 };
+    };
+  });
+  try {
+    const edge = document.querySelector('.ma-edge-hit[aria-label="隐藏表示 → 注意力残差汇合"]');
+    const selected = document.querySelector('[data-connection="input-residual"]');
+    assert.ok(edge);
+    assert.equal(edge.getAttribute('d'), selected.getAttribute('d'));
+    assert.equal(document.querySelector('[role="tooltip"], [role="dialog"]'), null);
+    const send = (target, type, init = {}) => h.React.act(async () =>
+      target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: 40, clientY: 60, ...init })));
+    await send(edge, 'pointerover');
+    const preview = document.querySelector('[role="tooltip"]');
+    assert.match(preview.textContent, /绕过归一化和注意力/);
+    assert.equal(edge.getAttribute('aria-describedby'), preview.id);
+    assert.equal(selected.dataset.inspected, 'true');
+    await send(edge, 'click', { detail: 1 });
+    await send(edge, 'pointerout');
+    assert.equal(edge.getAttribute('aria-expanded'), 'true');
+    assert.equal(edge.getAttribute('aria-controls'), document.querySelector('[role="dialog"]').id);
+    await send(document.body, 'pointerdown');
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    await h.React.act(async () => edge.focus());
+    assert.ok(document.querySelector('[role="tooltip"]'));
+    const press = (target, key) => h.React.act(async () =>
+      target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true })));
+    await press(edge, 'Enter');
+    const close = document.querySelector('button[aria-label="关闭连线说明"]');
+    await h.React.act(async () => close.focus());
+    await press(close, 'Escape');
+    assert.equal(document.activeElement, edge);
+    assert.equal(document.querySelector('[role="tooltip"], [role="dialog"]'), null);
+    await press(edge, ' ');
+    await h.React.act(async () => document.querySelector('button[aria-label="关闭连线说明"]').click());
+    assert.equal(edge.getAttribute('aria-expanded'), 'false');
+    assert.equal(document.querySelector('.ma-explorer').dataset.level, 'overview');
   } finally { await h.close(); }
 });
 
@@ -128,6 +194,41 @@ test('connections measure attached parent refs on first mount and refresh SVG pa
     await h.React.act(async () => { window.dispatchEvent(new window.Event('resize')); await new Promise((resolve) => window.requestAnimationFrame(resolve)); });
     assert.equal(overlay.getAttribute('viewBox'), '0 0 1200 900');
     assert.ok(first.getAttribute('d').startsWith('M60,360'));
+  } finally { await h.close(); }
+});
+
+test('pointer focus on a long edge preserves the hover position and pin follows the clicked point while scrolling', async () => {
+  let scrollTop = 0;
+  const h = await harness({ architecture: fixture(), reduceMotion: true }, (surface) => {
+    surface.Element.prototype.getBoundingClientRect = function () {
+      if (this.matches('.ma-edge-hit')) return { left: 80, top: 50 - scrollTop, width: 400, height: 520 };
+      if (this.matches('.ma-edge-popover')) return { left: 0, top: 0, width: 140, height: 50 };
+      if (this.hasAttribute('data-flow-node')) return { left: 45, top: 30, width: 110, height: 80 };
+      return { left: 0, top: 0, width: 640, height: 600 };
+    };
+  });
+  try {
+    const hit = document.querySelector('.ma-edge-hit[aria-label="隐藏表示 → 注意力残差汇合"]');
+    const send = (type) => h.React.act(async () => hit.dispatchEvent(new window.MouseEvent(type, {
+      bubbles: true, cancelable: true, button: 0, detail: 1, clientX: 134, clientY: 235,
+    })));
+    await send('pointerover');
+    const tooltip = document.querySelector('[role="tooltip"]');
+    const before = [tooltip.style.left, tooltip.style.top];
+    await send('pointerdown');
+    assert.equal(document.activeElement, hit);
+    assert.deepEqual([tooltip.style.left, tooltip.style.top], before, 'pointer focus does not move preview to the midpoint');
+    await send('pointerup');
+    await send('click');
+    const pinned = document.querySelector('[role="dialog"]');
+    assert.deepEqual([pinned.style.left, pinned.style.top], before);
+    scrollTop = 50;
+    await h.React.act(async () => {
+      document.dispatchEvent(new window.Event('scroll'));
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+    assert.equal(document.querySelector('[role="dialog"]'), pinned);
+    assert.equal(parseFloat(pinned.style.top), parseFloat(before[1]) - 50);
   } finally { await h.close(); }
 });
 
@@ -194,7 +295,8 @@ test('close-up graphs connect the attention fork, normalized FFN input, residual
     assert.equal(document.querySelectorAll('[data-from="ffn-norm"]').length, 2);
     assert.ok(document.querySelector('[data-from="ffn-input"][data-to="ffn-sum"][data-kind="residual"]'));
     assert.ok(document.querySelector('[data-from="down"][data-to="ffn-sum"]'));
-    assert.match(document.querySelector('.ma-ffn-diagram').textContent, /残差 1 输出.*RMSNorm.*接回归一化前表示/);
+    assert.match(document.querySelector('.ma-ffn-diagram').textContent, /注意力残差输出.*RMSNorm/);
+    assert.ok(document.querySelector('.ma-ffn-sum [role="img"][aria-label="接回归一化前表示"]'));
     await h.React.act(async () => document.querySelector('.ma-breadcrumb button').click());
     await h.click('.ma-output-node');
     assertPortsExist();
