@@ -1,4 +1,5 @@
 .model-architecture-page { --ma-teal: #39a58c; --ma-violet: #8d7bd1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 12px 0 28px; }
+:root[data-theme="light"] .model-architecture-page { --ma-teal: #217760; --ma-violet: #6b57aa; }
 .ma-kicker { font-size: 10px; letter-spacing: .1em; color: var(--subtle); font-weight: 600; }
 .ma-model-identity { display: grid; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 24px; align-items: center; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--glass); margin-bottom: 20px; }
 .ma-model-identity > div { min-width: 0; }

@@ -7,6 +7,8 @@
 .ma-tensors th { font-weight: 500; color: var(--muted); }
 .ma-tensors th:first-child { width: 48%; }
 .ma-tensors > small { display: block; margin-top: 16px; color: var(--muted); font-size: 11px; line-height: 1.8; }
+.ma-weights { --muted: #a6b5ca; --subtle: var(--muted); }
+:root[data-theme="light"] .ma-weights { --muted: #53647b; --accent: #2e609e; }
 .ma-weights.ma-tensors { padding: 23px 25px; }
 .ma-weights .ma-weights-heading { margin-bottom: 17px; }
 .ma-weights .ma-weights-heading h3 { font-size: 16px; font-weight: 550; margin-top: 7px; }
