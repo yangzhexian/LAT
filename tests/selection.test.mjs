@@ -94,7 +94,7 @@ test('dismissal cancels only the popup job and ignores all late output and histo
 test('popup and history identify the reporting job across retries and model switches', async () => {
   const models = [
     { name: 'a:q4', label: 'Index-Translate 9B (Q4)' },
-    { name: 'b:q4', label: 'Index-NativeLong 9B (Q4)' },
+    { name: 'b:q4', label: 'Index-NativeLong 9B v1.1 · Q4_K_M' },
   ];
   const h = harness({ status: async () => ({ ...ready, active_model: 'configured-before-dispatch', models }) });
   h.controller.accept({ requestId: '1', text: 'First selection' }, 'zh');
@@ -105,7 +105,7 @@ test('popup and history identify the reporting job across retries and model swit
   h.streams[0].callback({ type: 'complete', model: 'b:q4', translation: '第一项' });
   h.streams[0].resolve();
   await tick();
-  assert.deepEqual(h.controller.view.model, { id: 'b:q4', label: models[1].label });
+  assert.deepEqual(h.controller.view.model, { id: 'b:q4', label: 'Index-NativeLong v1.1 9B (Q4_K_M)' });
   assert.equal(h.history[0].row.model, 'b:q4');
   void h.controller.run('en');
   assert.equal(h.controller.view.model, null, 'retry must clear the previous job immediately');

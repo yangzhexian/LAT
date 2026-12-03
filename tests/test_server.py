@@ -70,6 +70,7 @@ class ServerTests(unittest.TestCase):
                 error = json.load(response)["error"]
                 self.assertEqual(error["code"], "model_mismatch")
                 self.assertIn(INDEX_NATIVELONG_ID, error["message"])
+                self.assertIn("Index-NativeLong v1.1 9B (Q4_K_M)", error["message"])
         app.engine.translate.assert_not_called()
         del app.engine.translate
         for model, streaming in (("local", False), (INDEX_NATIVELONG_ID, True)):

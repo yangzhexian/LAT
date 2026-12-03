@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   autoFont: true,
   removeLineBreaks: false,
   dataDirectory: "",
+  lastUsedModel: "",
   selectionEnabled: false,
   selectionShortcut: "Ctrl+Alt+T",
   selectionClipboardFallback: true,
@@ -31,6 +32,7 @@ function readSettings(): UserSettings {
       if (!values.includes(settings[key])) settings[key] = DEFAULT_SETTINGS[key as keyof UserSettings];
     }
     if (typeof settings.saveHistory !== "boolean") settings.saveHistory = true;
+    if (typeof settings.lastUsedModel !== "string") settings.lastUsedModel = "";
     for (const key of ["selectionEnabled", "selectionClipboardFallback", "selectionCloseToTray", "selectionOnboarded"] as const) {
       if (typeof settings[key] !== "boolean") settings[key] = DEFAULT_SETTINGS[key];
     }

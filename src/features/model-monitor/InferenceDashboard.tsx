@@ -1,3 +1,4 @@
+import { modelDisplayName } from "../../lib/modelName";
 import { useId } from "react";
 import type { InferenceRecord, InferenceSnapshot } from "../../types";
 import "./inference.css";
@@ -60,7 +61,7 @@ export function InferenceDashboard({ inference, connected = true }: {
   const speedNote = record?.speed_source === "llama.cpp" ? "llama.cpp 推理计时" : record?.speed_source === "wall_clock" ? "墙钟时间计算" : "等待推理计时";
   const { summary } = inference;
   return <section className="inference-dashboard" aria-label="模型推理性能" data-connected={connected}>
-    <header className="inference-heading"><div><span className="inference-kicker">Inference Observatory</span><h2>模型推理</h2><p>{record ? `${!connected ? "上次观测" : active ? "当前调用" : "最近调用"}，${record.model}，${!connected ? "状态待重新确认" : statusLabels[record.status]}${record.segment_index != null ? `，分段 ${record.segment_index}` : ""}，尝试 ${record.attempt}` : "等待首次模型调用"}</p></div><span className={`inference-phase-pill phase-${phase}`}><i aria-hidden="true" />{!connected ? "连接中断" : active ? phaseLabels[phase] : "待命"}</span></header>
+    <header className="inference-heading"><div><span className="inference-kicker">Inference Observatory</span><h2>模型推理</h2><p>{record ? `${!connected ? "上次观测" : active ? "当前调用" : "最近调用"}，${modelDisplayName(record.model)}，${!connected ? "状态待重新确认" : statusLabels[record.status]}${record.segment_index != null ? `，分段 ${record.segment_index}` : ""}，尝试 ${record.attempt}` : "等待首次模型调用"}</p></div><span className={`inference-phase-pill phase-${phase}`}><i aria-hidden="true" />{!connected ? "连接中断" : active ? phaseLabels[phase] : "待命"}</span></header>
     <div className="inference-metrics">
       <Metric name="生成速度" value={rate(record?.tokens_per_second)} unit="tok/s" note={speedNote} prominent />
       <Metric name="输入处理速度" value={rate(record?.prompt_tokens_per_second)} unit="tok/s" note={record?.prompt_ms != null ? `输入用时 ${duration(record.prompt_ms)}，llama.cpp` : "等待 llama.cpp prompt 计时"} />

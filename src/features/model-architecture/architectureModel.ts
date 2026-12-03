@@ -1,3 +1,4 @@
+import { modelDisplayName } from "../../lib/modelName";
 import type { ModelArchitecture } from "../../types";
 
 export type ArchitectureLevel = "overview" | "layer" | "attention" | "linear-attention" | "ffn" | "embedding" | "output";
@@ -19,15 +20,15 @@ export function architectureReferences(architecture: DetailedArchitecture | null
   if (!architecture?.available) return [];
   switch (architecture.model) {
     case "index-translate-9b:q4_k_m":
-      return [{ label: "Index-Translate 9B 官方配置", url: "https://huggingface.co/IndexTeam/Index-Translate-9B/blob/main/config.json" }];
+      return [{ label: modelDisplayName(architecture.model) + " 官方配置", url: "https://huggingface.co/IndexTeam/Index-Translate-9B/blob/main/config.json" }];
     case "index-nativelong-9b-v1.1:q4_k_m":
-      return [{ label: "Index-NativeLong 9B 官方配置", url: "https://huggingface.co/IndexTeam/Index-Nailong-9B/blob/main/config.json" }];
+      return [{ label: modelDisplayName(architecture.model) + " 官方配置", url: "https://huggingface.co/IndexTeam/Index-Nailong-9B/blob/main/config.json" }];
   }
   if (!isDense(architecture)) return [];
   const size = /7b/i.test(architecture.model ?? "") ? "7B" : "1.8B";
   return [
     { label: "Hunyuan Dense 官方实现", url: "https://github.com/huggingface/transformers/blob/main/src/transformers/models/hunyuan_v1_dense/modeling_hunyuan_v1_dense.py" },
-    { label: `Tencent ${size} 参考配置`, url: `https://huggingface.co/tencent/Hy-MT2-${size}/blob/main/config.json` },
+    { label: modelDisplayName(architecture.model) + " 参考配置", url: `https://huggingface.co/tencent/Hy-MT2-${size}/blob/main/config.json` },
   ];
 }
 

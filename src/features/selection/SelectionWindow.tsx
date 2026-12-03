@@ -204,7 +204,7 @@ export function SelectionWindow() {
       <footer className="selection-footer">
         {busy && <div className="selection-progress"><progress aria-label="划词翻译进度" max={100} value={view.progress ?? undefined} /></div>}
         <div className="selection-meta">
-          {(view.model || view.phase === "complete") && <span className="selection-model" title={view.model?.id} aria-label={`本次翻译模型：${view.model?.label ?? "未知"}`}>
+          {(view.model || view.phase === "complete") && <span className="selection-model" title={view.model?.label} aria-label={`本次翻译模型：${view.model?.label ?? "未知"}`}>
             <ActionIcon name="chip" /><span>{view.model?.label ?? "模型未报告"}</span>
           </span>}
           <div className={"selection-status" + (view.phase === "complete" && view.message === "翻译完成" ? " selection-status-quiet" : "")} role="status">{view.message}</div>

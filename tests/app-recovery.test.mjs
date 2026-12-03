@@ -18,7 +18,6 @@ const fixtures = {
     export const selectDataDirectory = async () => {};
     export const setDataDirectory = async () => {};
     export const unloadModel = async () => {};`,
-  settings: `import {useState} from "react"; export const usePersistentSettings = () => useState({telemetryInterval: 2, dataDirectory: ""});`,
   selectionIntegration: `export const useSelectionIntegration = () => ({busy: false});`,
   mathjax: `export const mathJaxConfig = {};`,
   "better-react-mathjax": `export const MathJaxContext = ({children}) => children;`,
@@ -45,7 +44,7 @@ await build({ entryPoints: ["src/App.tsx"], outfile, bundle: true, platform: "no
 
 test("gateway termination exposes reload action without unmounting the workspace", async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {url: "http://localhost"});
-  Object.assign(globalThis, {window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true});
+  Object.assign(globalThis, {window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true});
   window.__TAURI_INTERNALS__ = {};
   const React = await import("react");
   const {createRoot} = await import("react-dom/client");
@@ -60,6 +59,7 @@ test("gateway termination exposes reload action without unmounting the workspace
   }};
   try {
     await React.act(async () => root.render(React.createElement(App)));
+    assert.equal(JSON.parse(localStorage.getItem("lat.settings.v1")).lastUsedModel, "hy-mt2-1.8b:q8_0");
     const source = document.querySelector("textarea");
     await React.act(async () => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(source, "Preserve my work");
@@ -85,7 +85,7 @@ test("gateway termination exposes reload action without unmounting the workspace
 
 const indexOptions = [
   {id: "index-translate-9b:q4_k_m", label: "Index-Translate 9B (Q4_K_M)", size_gib: 5.38, size_bytes: 5780090304},
-  {id: "index-nativelong-9b-v1.1:q4_k_m", label: "Index-NativeLong 9B v1.1 (Q4_K_M)", size_gib: 5.24, size_bytes: 5629108800},
+  {id: "index-nativelong-9b-v1.1:q4_k_m", label: "Index-NativeLong v1.1 9B (Q4_K_M)", size_gib: 5.24, size_bytes: 5629108800},
 ].map(option => ({...option, parameter_size: "9B", quantization: "Q4_K_M", recommended_vram_gib: 10}));
 
 test("download and installed-model controls preserve the exact Index variant across refresh and activation", async t => {
@@ -93,12 +93,13 @@ test("download and installed-model controls preserve the exact Index variant acr
     for (const mode of ["download", "installed"]) {
       await t.test(target.id + " from " + mode, async () => {
         const dom = new JSDOM('<div id="root"></div>', {url: "http://localhost"});
-        Object.assign(globalThis, {window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true});
+        Object.assign(globalThis, {window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true});
         const React = await import("react");
         const {createRoot} = await import("react-dom/client");
         const {default: App} = await import(pathToFileURL(resolve(outfile)).href);
-        const root = createRoot(document.getElementById("root"));
+        let root = createRoot(document.getElementById("root"));
         const previous = indexOptions.find(option => option !== target);
+        localStorage.setItem("lat.settings.v1", JSON.stringify({lastUsedModel: previous.id}));
         const installed = new Set(mode === "installed" ? [previous.id, target.id] : [previous.id]);
         const calls = [];
         let configured = previous.id;
@@ -147,10 +148,34 @@ test("download and installed-model controls preserve the exact Index variant acr
             await React.act(async () => document.querySelector(".enable-button").click());
           }
           assert.deepEqual(calls, mode === "download" ? [["download", target.id], ["load", target.id]] : [["load", target.id]]);
-          assert.equal(document.querySelector(".model-transition-note").textContent, target.id);
+          assert.equal(document.querySelector(".model-transition-note").textContent, target.label);
+          assert.equal(JSON.parse(localStorage.getItem("lat.settings.v1")).lastUsedModel, previous.id, "a pending activation cannot change the remembered model");
           await React.act(async () => finishLoad());
           assert.equal(document.querySelector("[data-ready]").dataset.activeModel, target.id);
           assert.equal(document.querySelector(".select-screen"), null);
+          assert.equal(JSON.parse(localStorage.getItem("lat.settings.v1")).lastUsedModel, target.id);
+
+          async function coldStart() {
+            await React.act(async () => root.unmount());
+            active = null;
+            configured = previous.id;
+            root = createRoot(document.getElementById("root"));
+            await React.act(async () => root.render(React.createElement(App)));
+          }
+          const loadCount = calls.length;
+          await coldStart();
+          assert.equal(document.querySelector(".model-selection-card summary strong").textContent, target.label);
+          assert.equal(calls.length, loadCount, "preselection does not load a model");
+          await React.act(async () => document.querySelector(".model-selection-card > summary").click());
+          const otherCard = [...document.querySelectorAll(".model-card")].find(card => card.querySelector("strong").textContent === previous.label);
+          await React.act(async () => otherCard.click());
+          assert.equal(JSON.parse(localStorage.getItem("lat.settings.v1")).lastUsedModel, target.id);
+          globalThis.__appRecovery.api.loadModel = async () => { throw new Error("load failed"); };
+          await React.act(async () => document.querySelector(".enable-button").click());
+          assert.equal(JSON.parse(localStorage.getItem("lat.settings.v1")).lastUsedModel, target.id);
+          installed.delete(target.id);
+          await coldStart();
+          assert.equal(document.querySelector(".model-selection-card summary strong").textContent, previous.label);
         } finally {
           await React.act(async () => root.unmount());
           dom.window.close();

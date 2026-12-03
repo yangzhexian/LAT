@@ -14,6 +14,7 @@ export interface UserSettings {
   autoFont: boolean;
   removeLineBreaks: boolean;
   dataDirectory: string;
+  lastUsedModel?: string;
   selectionEnabled: boolean;
   selectionShortcut: string;
   selectionClipboardFallback: boolean;

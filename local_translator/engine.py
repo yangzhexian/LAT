@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from .config import Settings
-from .catalog import INDEX_NATIVELONG_ID, INDEX_TRANSLATE_ID, MODEL_CATALOG
+from .catalog import INDEX_NATIVELONG_ID, INDEX_TRANSLATE_ID, MODEL_CATALOG, model_display_name
 from .errors import LlamaError, ModelBusyError
 from .prompts import build_translation_prompt, index_literal_retry_prompt, parse_translation_input
 from .quality import clean_model_output, index_prompt_echo, is_fatal, protect_text, quality_issues
@@ -219,7 +219,8 @@ class TranslationEngine:
         model = self.manager.serving_model()
         if isinstance(requested, str) and requested in MODEL_CATALOG and requested != model:
             raise TranslationRequestError(
-                f"请求的模型 {requested} 与网关当前提供的模型 {model} 不符，请在主窗口切换模型", "model_mismatch")
+                f"请求的模型 {model_display_name(requested)} 与网关当前提供的模型 {model_display_name(model)} 不符。"
+                f"请在主窗口切换模型，或将请求的 model 设为 {model}", "model_mismatch")
         return model
 
     def _get_job_locked(self, body: dict[str, Any]) -> TranslationJob:
@@ -411,7 +412,7 @@ class TranslationEngine:
         job = self._active_job
         if job is not None and model != job.model:
             raise TranslationRequestError(
-                f"翻译任务使用的模型 {job.model} 已变为 {model}，请重新翻译或重新启用原模型后续译", "model_mismatch")
+                f"翻译任务使用的模型 {model_display_name(job.model)} 已变为 {model_display_name(model)}，请重新翻译或重新启用原模型后续译", "model_mismatch")
         attempts = 2 if self.settings.retry_on_bad_output else 1
         failed_protection = False
         for attempt in range(attempts):

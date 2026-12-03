@@ -1,3 +1,4 @@
+import { modelDisplayName } from "../../lib/modelName";
 import type { TranslationHistory } from "../../lib/history";
 import { languageName } from "../../lib/languages";
 import type { SelectionSnapshot } from "../../lib/selection";
@@ -24,7 +25,7 @@ export const EMPTY_SELECTION_VIEW: SelectionView = {
 function reportedModel(id: string | undefined, status: LocalStatus): SelectionView["model"] {
   if (!id) return null;
   const installed = status.models?.find((entry) => entry.name === id);
-  return { id, label: installed?.label || id };
+  return { id, label: modelDisplayName(id, installed?.label) };
 }
 
 interface Dependencies {

@@ -97,7 +97,7 @@ test('popup listens before handshake, waits for remembered target, and cleans up
     });
     const model = document.querySelector('.selection-model');
     assert.equal(model.textContent, 'Job Model Q4');
-    assert.equal(model.title, 'job-model:q4');
+    assert.equal(model.title, 'Job Model Q4');
     await event('selection-dismissed');
     assert.equal(document.querySelector('textarea').value, '');
     assert.equal(document.querySelector('.selection-model'), null);

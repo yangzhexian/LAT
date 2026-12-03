@@ -1,3 +1,4 @@
+import { modelDisplayName } from "../../lib/modelName";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { LocalModel } from "../../types";
 import { getModelArchitecture } from "../../lib/api";
@@ -280,10 +281,10 @@ export function ModelArchitecturePage({ interval = 2, reduceMotion = false, mode
     return () => { stopped = true; clearTimeout(timer); active?.abort(); document.removeEventListener("visibilitychange", visibility); };
   }, [interval]);
   const references = architectureReferences(architecture);
-  const modelLabel = models?.find((entry) => entry.name === architecture?.model)?.label || architecture?.name || architecture?.model;
+  const modelLabel = modelDisplayName(architecture?.model, models?.find((entry) => entry.name === architecture?.model)?.label || architecture?.name);
   return <div className="model-architecture-page">
     {error && <Notice className="ma-notice" tone="error">{error}</Notice>}
-    {architecture?.available ? <><section className="ma-model-identity"><div><strong>{modelLabel}</strong><span>{architecture.model}</span></div><Specs><Spec name="GGUF 块数" value={formatNumber(architecture.block_count)} /><Spec name="隐藏维度" value={formatNumber(architecture.embedding_length)} /><Spec name="Q / KV 头" value={`${formatNumber(architecture.attention_heads)} / ${formatNumber(architecture.kv_heads)}`} /><Spec name="存储参数" value={formatParameters(architecture.parameter_count)} title="GGUF 存储张量元素总数，不等于活跃参数" /><Spec name="训练上下文" value={formatNumber(architecture.context_length)} title="GGUF 训练上下文容量，不是当前运行 num_ctx" /><Spec name="量化" value={architecture.quantization || "—"} /></Specs></section><ArchitectureExplorer architecture={architecture} connected={connected} reduceMotion={reduceMotion} /></> : <EmptyState className="ma-unavailable" title={loaded ? "暂未读取模型结构" : "正在读取模型结构…"}>{architecture?.message || (loaded ? "选中模型的本地 GGUF 元数据暂不可用，或当前网关尚未提供架构信息。不会猜测层数或矩阵维度。" : "无需开始翻译，读取本地模型描述即可查看架构。")}</EmptyState>}
+    {architecture?.available ? <><section className="ma-model-identity"><div><strong>{modelLabel}</strong></div><Specs><Spec name="GGUF 块数" value={formatNumber(architecture.block_count)} /><Spec name="隐藏维度" value={formatNumber(architecture.embedding_length)} /><Spec name="Q / KV 头" value={`${formatNumber(architecture.attention_heads)} / ${formatNumber(architecture.kv_heads)}`} /><Spec name="存储参数" value={formatParameters(architecture.parameter_count)} title="GGUF 存储张量元素总数，不等于活跃参数" /><Spec name="训练上下文" value={formatNumber(architecture.context_length)} title="GGUF 训练上下文容量，不是当前运行 num_ctx" /><Spec name="量化" value={architecture.quantization || "—"} /></Specs></section><ArchitectureExplorer architecture={architecture} connected={connected} reduceMotion={reduceMotion} /></> : <EmptyState className="ma-unavailable" title={loaded ? "暂未读取模型结构" : "正在读取模型结构…"}>{architecture?.message || (loaded ? "选中模型的本地 GGUF 元数据暂不可用，或当前网关尚未提供架构信息。不会猜测层数或矩阵维度。" : "无需开始翻译，读取本地模型描述即可查看架构。")}</EmptyState>}
     {references.length > 0 && <footer className="ma-sources">
       <span>计算路径参考</span>
       {references.map((reference) => <a key={reference.url} href={reference.url} target="_blank" rel="noreferrer">{reference.label}</a>)}

@@ -24,7 +24,6 @@ class ModelVariant:
     """A directly deployable, checksum-verified GGUF variant."""
 
     id: str
-    label: str
     parameter_size: str
     quantization: str
     filename: str
@@ -37,6 +36,12 @@ class ModelVariant:
     revision: str = "main"
     use_case: str = ""
     modelscope_revision: str | None = None
+    version: str = ""
+
+    @property
+    def label(self) -> str:
+        model = f"{self.family} {self.version}" if self.version else self.family
+        return f"{model} {self.parameter_size} ({self.quantization})"
 
     @property
     def assets(self) -> tuple[DownloadAsset, ...]:
@@ -51,7 +56,6 @@ class ModelVariant:
 MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ModelVariant(
         "hy-mt2-1.8b:q4_k_m",
-        "Hy-MT2 1.8B · Q4_K_M",
         "1.8B",
         "Q4_K_M",
         "Hy-MT2-1.8B-Q4_K_M.gguf",
@@ -63,7 +67,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:q6_k",
-        "Hy-MT2 1.8B · Q6_K",
         "1.8B",
         "Q6_K",
         "Hy-MT2-1.8B-Q6_K.gguf",
@@ -75,7 +78,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:q8_0",
-        "Hy-MT2 1.8B · Q8_0",
         "1.8B",
         "Q8_0",
         "Hy-MT2-1.8B-Q8_0.gguf",
@@ -87,7 +89,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:2bit",
-        "Hy-MT2 1.8B · 2-bit",
         "1.8B",
         "2-bit",
         "Hy-MT2-1.8B-2Bit.gguf",
@@ -99,7 +100,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:1.25bit",
-        "Hy-MT2 1.8B · 1.25-bit",
         "1.8B",
         "1.25-bit",
         "Hy-MT2-1.8B-1.25Bit.gguf",
@@ -111,7 +111,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-7b:q4_k_m",
-        "Hy-MT2 7B · Q4_K_M",
         "7B",
         "Q4_K_M",
         "Hy-MT2-7B-Q4_K_M.gguf",
@@ -123,7 +122,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-7b:q6_k",
-        "Hy-MT2 7B · Q6_K",
         "7B",
         "Q6_K",
         "HY-MT2-7B-Q6_K.gguf",
@@ -135,7 +133,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-7b:q8_0",
-        "Hy-MT2 7B · Q8_0",
         "7B",
         "Q8_0",
         "HY-MT2-7B-Q8_0.gguf",
@@ -147,7 +144,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         id=INDEX_TRANSLATE_ID,
-        label="Index-Translate 9B (Q4_K_M)",
         parameter_size="9B",
         quantization="Q4_K_M",
         filename="Index-Translate-9B.Q4_K_M.gguf",
@@ -163,7 +159,7 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         id=INDEX_NATIVELONG_ID,
-        label="Index-NativeLong 9B v1.1 (Q4_K_M)",
+        version="v1.1",
         parameter_size="9B",
         quantization="Q4_K_M",
         filename="Index-Nailong-9B.Q4_K_M.gguf",
@@ -180,6 +176,11 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
 )
 
 MODEL_CATALOG = {variant.id: variant for variant in MODEL_VARIANTS}
+
+
+def model_display_name(model: str) -> str:
+    variant = MODEL_CATALOG.get(model)
+    return variant.label if variant else model
 
 
 def get_model_variant(model_id: str | None = None) -> ModelVariant:

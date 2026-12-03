@@ -205,7 +205,7 @@ test('architecture page reads actual metadata, switches official config links an
   globalThis.fetch = async () => Response.json(telemetry(architecture));
   const h = await harness({ interval: 100, models: [{ name: architecture.model, label: "Hy-MT2 7B · Q6_K" }] }, true);
   try {
-    assert.equal(document.querySelector('.ma-model-identity strong').textContent, 'Hy-MT2 7B · Q6_K');
+    assert.equal(document.querySelector('.ma-model-identity strong').textContent, 'Hy-MT2 7B (Q6_K)');
     assert.match(document.querySelector('.ma-model-identity').textContent, /7\.50 B.*262,144.*Q6_K/);
     assert.match(document.querySelector('.ma-sources a:last-child').href, /Hy-MT2-7B/);
     assert.match(document.querySelector('.ma-model-identity [title]').title, /不等于活跃参数/);
@@ -437,7 +437,7 @@ test('whole architecture page waits for metadata before restoring a removed deta
     assert.equal(document.querySelector('.ma-explorer').dataset.motion, 'paused');
     assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, '张量列表');
     assert.equal(document.documentElement.scrollTop, 888);
-    assert.match(document.querySelector('.ma-model-identity').textContent, /Fixture Hunyuan Dense/);
+    assert.equal(document.querySelector('.ma-model-identity strong').textContent, 'Hy-MT2 7B (Q6_K)');
   } finally { await h.close(); globalThis.fetch = originalFetch; }
 });
 

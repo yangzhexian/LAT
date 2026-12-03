@@ -4,6 +4,7 @@ import { Button, DangerButton, Notice } from "../../components/Controls";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cancelTranslation, translateStream } from "../../lib/api";
 import { languageName } from "../../lib/languages";
+import { modelDisplayName } from "../../lib/modelName";
 import { createProgressBatch, unicodeLength } from "../../lib/translationUpdates";
 import type {
   LocalStatus,
@@ -20,6 +21,7 @@ import type { SelectionTransfer } from "../../lib/selectionIntegration";
 
 interface TranslatorWorkspaceProps {
   status: LocalStatus;
+  selectedModel?: string;
   settings: UserSettings;
   onSettingsChange: (next: Partial<UserSettings>) => void;
   onDisable: () => void;
@@ -50,6 +52,7 @@ function completedMetrics(metrics: TranslationMetrics | null): string {
 
 export function TranslatorWorkspace({
   status,
+  selectedModel,
   settings,
   onSettingsChange,
   onDisable,
@@ -289,6 +292,8 @@ export function TranslatorWorkspace({
     }
   }
 
+  const headerModel = status.active_model || selectedModel || status.resolved_model || status.model_configured;
+  const headerModelLabel = modelDisplayName(headerModel, status.models?.find((entry) => entry.name === headerModel)?.label);
   const speed = progress?.tokens_per_second != null ? Math.round(progress.tokens_per_second) : 0;
   const elapsed = progress?.elapsed_ms
     ? (progress.elapsed_ms / 1000).toFixed(1) + "s"
@@ -308,7 +313,7 @@ export function TranslatorWorkspace({
         </div>
         <div className="active-model">
           <span className={"status-dot " + (status.ready ? "ready" : "")} />
-          <span>{status.active_model || status.resolved_model || status.model_configured}<small>{status.ready ? "本地运行，已就绪" : "模型未启用"}</small></span>
+          <span>{headerModelLabel}<small>{status.ready ? "本地运行，已就绪" : "模型未启用"}</small></span>
         </div>
         <div className="header-action">{page === "history" ?
           <DangerButton disabled={!historyCount || busy || modelBusy || selectionBusy || historyUpdating} onClick={() => { if (!busyRef.current && !modelBusy && !selectionBusy && window.confirm("清空全部翻译历史？此操作无法撤销。")) void applyHistoryAction({ clear: true }); }}>清空历史</DangerButton> :

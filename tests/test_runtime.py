@@ -36,6 +36,12 @@ class FakeResponse:
 
 
 class RuntimeDownloadTests(unittest.TestCase):
+    def test_catalog_labels_place_parameters_before_parenthesized_quantization(self):
+        for variant in MODEL_CATALOG.values():
+            self.assertTrue(variant.label.endswith(f" {variant.parameter_size} ({variant.quantization})"))
+        self.assertEqual(MODEL_CATALOG["hy-mt2-7b:q6_k"].label, "Hy-MT2 7B (Q6_K)")
+        self.assertEqual(MODEL_CATALOG[INDEX_NATIVELONG_ID].label, "Index-NativeLong v1.1 9B (Q4_K_M)")
+
     def test_document_plan_and_resume_follow_running_model_after_download(self):
         settings = Settings(model_name=INDEX_NATIVELONG_ID)
         engine = TranslationEngine(settings)

@@ -1,5 +1,6 @@
 import { Button } from "../../components/Controls";
 import { useEffect, useState } from "react";
+import { modelDisplayName } from "../../lib/modelName";
 import type { DownloadState, LocalStatus, ModelOption } from "../../types";
 
 interface ModelSelectorProps {
@@ -31,7 +32,7 @@ function formatModelSize(bytes?: number): string {
 }
 
 function optionLabel(option: ModelOption): string {
-  return option.label + "，" + formatModelSize(option.size_bytes ?? option.size_gib * 1024 ** 3);
+  return modelDisplayName(option.id, option.label) + "，" + formatModelSize(option.size_bytes ?? option.size_gib * 1024 ** 3);
 }
 
 export function ModelSelector({
@@ -97,7 +98,7 @@ export function ModelSelector({
         >
           <summary className="download-card-header">
             <div>
-              <strong>{selectedLocalModel?.label || selectedLocalModel?.name || "请选择模型"}</strong>
+              <strong>{modelDisplayName(selectedLocalModel?.name, selectedLocalModel?.label) || "请选择模型"}</strong>
               <small>
                 {formatModelSize(selectedLocalModel?.size)}，GGUF
               </small>
@@ -117,7 +118,7 @@ export function ModelSelector({
               >
                 <span className="status-dot model-status-dot" aria-hidden="true" />
                 <span className="model-copy">
-                  <strong>{model.label || model.name}</strong>
+                  <strong>{modelDisplayName(model.name, model.label)}</strong>
                   <small>{formatModelSize(model.size)}，GGUF</small>
                 </span>
               </Button>
@@ -175,7 +176,7 @@ export function ModelSelector({
                 disabled={loading || download.busy}
                 onClick={() => onSelectDownloadModel(recommendedOption.id)}
               >
-                使用硬件推荐版本 {recommendedOption.label}
+                使用硬件推荐版本 {modelDisplayName(recommendedOption.id, recommendedOption.label)}
               </Button>
             )}
           </div>
