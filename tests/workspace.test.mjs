@@ -37,6 +37,94 @@ async function bundleWorkspace(outfile, mockHistory = false) {
   return import(pathToFileURL(resolve(outfile)).href);
 }
 
+test('Markdown mode keeps an editable source beside its preview and preserves the original streamed result in history', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost' });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const saved = [];
+  globalThis.workspaceHistoryFixture = { async updateHistory({ add }) { if (add) saved.push(add); } };
+  const originalFetch = globalThis.fetch;
+  let stream;
+  const requests = [];
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return new Response(new ReadableStream({ start(controller) { stream = controller; } }));
+  };
+  const React = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { TranslatorWorkspace } = await bundleWorkspace('artifacts/validation/workspace-markdown-test.mjs', true);
+  const root = createRoot(document.querySelector('#root'));
+  const sourceEditor = () => document.querySelector('textarea[aria-label="原文"]');
+  const targetEditor = () => document.querySelector('textarea[aria-label="译文"]');
+  const mode = (title, value) => document.querySelector(`[aria-label="${title}显示模式"] [id$="-${value}-tab"]`);
+  const preview = title => document.querySelector(`[aria-label="${title} Markdown 预览"]`);
+  const click = element => React.act(async () => element.click());
+  const change = (element, value) => React.act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(element, value);
+    element.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+  const key = (element, key, modifiers = {}) => React.act(async () => {
+    element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key, ...modifiers }));
+  });
+  const emit = (event, finish = false) => React.act(async () => {
+    stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+    if (finish) stream.close();
+    await new Promise(resolve => setTimeout(resolve, 10));
+  });
+  try {
+    // Editing only needs the workspace. Load a model afterwards for the stream checks.
+    const props = { status: { ready: false, model_configured: 'test' }, settings: { layout: 'horizontal', autoFont: false, removeLineBreaks: false }, onSettingsChange() {}, onDisable() {} };
+    await React.act(async () => root.render(React.createElement(TranslatorWorkspace, props)));
+    await click(document.querySelector('.side-nav [aria-label="翻译"]'));
+    const originalEditor = sourceEditor();
+    await key(mode('原文', 'text'), 'End');
+    assert.equal(mode('原文', 'markdown').getAttribute('aria-selected'), 'true');
+    assert.equal(document.activeElement, mode('原文', 'markdown'));
+    assert.equal(sourceEditor(), originalEditor);
+    sourceEditor().focus();
+    const markdown = '# Research\n\nUse **two** samples with $x=2$.';
+    await change(sourceEditor(), markdown);
+    assert.equal(document.activeElement, originalEditor);
+    assert.equal(preview('原文').querySelector('h1').textContent, 'Research');
+    assert.equal(preview('原文').querySelector('strong').textContent, 'two');
+    assert.equal(preview('译文'), null);
+    assert.equal(requests.length, 0);
+
+    await React.act(async () => root.render(React.createElement(TranslatorWorkspace, { ...props, status: { ...props.status, ready: true } })));
+    await click(mode('译文', 'markdown'));
+    await key(sourceEditor(), 'Enter', { ctrlKey: true });
+    assert.equal(requests[0].text, markdown);
+    assert.ok(sourceEditor().readOnly && targetEditor().readOnly);
+    await emit({ type: 'plan', job_id: 'md-1' });
+    await emit({ type: 'segment_complete', translation: '## Partial' });
+    assert.equal(preview('译文').querySelector('h2').textContent, 'Partial');
+    await emit({ type: 'cancelled', translation: '## Partial' }, true);
+    assert.ok(targetEditor().readOnly, 'a paused translation retains its resumable result');
+    await click(document.querySelector('.translate-button'));
+    assert.equal(requests[1].job_id, 'md-1');
+    const completed = '## Result\n\n$x=2$';
+    await emit({ type: 'complete', job_id: 'md-1', translation: completed, model: 'test' }, true);
+    assert.equal(targetEditor().readOnly, false);
+    await change(targetEditor(), '## Proofread');
+    assert.equal(preview('译文').querySelector('h2').textContent, 'Proofread');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].translation, completed);
+
+    await click(document.querySelector('.side-nav [aria-label="设置"]'));
+    assert.equal(preview('原文'), null);
+    assert.equal(preview('译文'), null);
+    await click(document.querySelector('.side-nav [aria-label="翻译"]'));
+    assert.equal(preview('译文').querySelector('h2').textContent, 'Proofread');
+    await click(mode('译文', 'text'));
+    assert.equal(targetEditor().value, '## Proofread');
+    assert.ok(targetEditor().readOnly);
+  } finally {
+    await React.act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+    delete globalThis.workspaceHistoryFixture;
+    dom.window.close();
+  }
+});
+
 test('failed history save retains full successful result and retries the same record with configured capacity', async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
@@ -399,7 +487,7 @@ test('100k workspace retains full text, queues with selection, batches progress,
     assert.equal(document.querySelector('.translate-button').disabled, false, 'selection can run while a workspace job queues');
     assert.equal(document.querySelector('[aria-label="交换语言和内容"]').disabled, true);
     assert.equal(workspaceMathRenders.length, 0, 'text editing never mounts MathJax');
-    await click('.text-pane:first-child .pane-actions button:last-child');
+    await click('.text-pane:first-child [role="tab"][id$="-latex-tab"]');
     assert.ok(workspaceMathRenders.at(-1).length <= 4000);
     assert.match(document.querySelector('[role="note"]').textContent, /完整内容保留/);
     await click('.translate-button');
@@ -441,7 +529,7 @@ test('100k workspace retains full text, queues with selection, batches progress,
     assert.equal(workspaceMathRenders.length, hiddenRenders);
     await click('[aria-label="翻译"]');
     assert.equal(document.querySelector('textarea[aria-label="译文"]').value, fullOutput.slice(0, 60000));
-    await click('.text-pane:last-child .pane-actions button:last-child');
+    await click('.text-pane:last-child [role="tab"][id$="-latex-tab"]');
     const boundedRenders = workspaceMathRenders.length;
     await emit({ type: 'complete', job_id: 'longtext-job', translation: fullOutput, model: 'longtext-test-model', completed_chars: 100000, completed_chunks: 2 }, { type: 'segment_complete', translation: 'STALE APPEND' });
     assert.equal(workspaceMathRenders.length, boundedRenders, 'an unchanged bounded prefix does not trigger repeated typesetting as output grows');

@@ -16,7 +16,7 @@ import { getHistoryStats, updateHistory, type TranslationHistory } from "../../l
 import { Icon, type IconName } from "../../components/Icon";
 import { HistoryPage } from "../history/HistoryPage";
 import { SettingsPanel } from "./SettingsPanel";
-import { TextPane } from "./TextPane";
+import { TextPane, type PaneMode } from "./TextPane";
 import type { SelectionTransfer } from "../../lib/selectionIntegration";
 
 interface TranslatorWorkspaceProps {
@@ -66,8 +66,8 @@ export function TranslatorWorkspace({
   const [targetLanguage, setTargetLanguage] = useState("en");
   const [source, setSource] = useState("");
   const [translation, setTranslation] = useState("");
-  const [sourcePreview, setSourcePreview] = useState(false);
-  const [targetPreview, setTargetPreview] = useState(false);
+  const [sourceMode, setSourceMode] = useState<PaneMode>("text");
+  const [targetMode, setTargetMode] = useState<PaneMode>("text");
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState<"translate" | "history" | "settings" | "model" | "architecture">(status.ready ? "translate" : "model");
   useEffect(() => { setPage((current) => current === "architecture" ? current : status.ready ? "translate" : "model"); }, [status.ready]);
@@ -329,13 +329,13 @@ export function TranslatorWorkspace({
           languageDisabled={busy}
           language={sourceLanguage}
           value={source}
-          preview={sourcePreview}
+          mode={sourceMode}
           visible={page === "translate"}
           fontSize={sourceFontSize}
           onLanguageChange={changeSourceLanguage}
           readOnly={busy}
           onChange={setSource}
-          onPreviewChange={setSourcePreview}
+          onModeChange={setSourceMode}
           onSubmit={submit}
         />
         <div className="swap-column">
@@ -355,12 +355,13 @@ export function TranslatorWorkspace({
           languageDisabled={busy}
           language={targetLanguage}
           value={translation}
-          preview={targetPreview}
+          mode={targetMode}
           visible={page === "translate"}
           fontSize={targetFontSize}
-          readOnly
+          readOnly={targetMode !== "markdown" || busy || canResume}
+          onChange={setTranslation}
           onLanguageChange={changeTargetLanguage}
-          onPreviewChange={setTargetPreview}
+          onModeChange={setTargetMode}
         />
       </div>
       <footer className="translation-footer">
