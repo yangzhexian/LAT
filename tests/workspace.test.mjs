@@ -37,9 +37,13 @@ async function bundleWorkspace(outfile, mockHistory = false) {
   return import(pathToFileURL(resolve(outfile)).href);
 }
 
-test('Markdown mode keeps an editable source beside its preview and preserves the original streamed result in history', async () => {
-  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost' });
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+test('inline Markdown editing and the reading view share the document and preserve the original translation in history', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement,
+    Window: dom.window.Window, MutationObserver: dom.window.MutationObserver, IS_REACT_ACT_ENVIRONMENT: true });
+  // jsdom has no layout engine. Give the real editor an empty geometry for cursor measurement.
+  dom.window.Range.prototype.getClientRects = () => [];
+  dom.window.Range.prototype.getBoundingClientRect = () => new dom.window.DOMRect();
   const saved = [];
   globalThis.workspaceHistoryFixture = { async updateHistory({ add }) { if (add) saved.push(add); } };
   const originalFetch = globalThis.fetch;
@@ -51,16 +55,21 @@ test('Markdown mode keeps an editable source beside its preview and preserves th
   };
   const React = await import('react');
   const { createRoot } = await import('react-dom/client');
+  const { EditorView } = await import('@codemirror/view');
   const { TranslatorWorkspace } = await bundleWorkspace('artifacts/validation/workspace-markdown-test.mjs', true);
   const root = createRoot(document.querySelector('#root'));
-  const sourceEditor = () => document.querySelector('textarea[aria-label="原文"]');
-  const targetEditor = () => document.querySelector('textarea[aria-label="译文"]');
+  const raw = title => document.querySelector(`textarea[aria-label="${title}"]`);
+  const editor = title => {
+    const node = document.querySelector(`.cm-content[aria-label="${title}"]`);
+    return node && EditorView.findFromDOM(node);
+  };
   const mode = (title, value) => document.querySelector(`[aria-label="${title}显示模式"] [id$="-${value}-tab"]`);
   const preview = title => document.querySelector(`[aria-label="${title} Markdown 预览"]`);
   const click = element => React.act(async () => element.click());
-  const change = (element, value) => React.act(async () => {
-    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(element, value);
-    element.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  const edit = (title, value, position) => React.act(async () => {
+    const view = editor(title);
+    view.focus();
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value }, selection: { anchor: position } });
   });
   const key = (element, key, modifiers = {}) => React.act(async () => {
     element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key, ...modifiers }));
@@ -75,36 +84,45 @@ test('Markdown mode keeps an editable source beside its preview and preserves th
     const props = { status: { ready: false, model_configured: 'test' }, settings: { layout: 'horizontal', autoFont: false, removeLineBreaks: false }, onSettingsChange() {}, onDisable() {} };
     await React.act(async () => root.render(React.createElement(TranslatorWorkspace, props)));
     await click(document.querySelector('.side-nav [aria-label="翻译"]'));
-    const originalEditor = sourceEditor();
-    await key(mode('原文', 'text'), 'End');
+    await key(mode('原文', 'text'), 'ArrowRight');
     assert.equal(mode('原文', 'markdown').getAttribute('aria-selected'), 'true');
     assert.equal(document.activeElement, mode('原文', 'markdown'));
-    assert.equal(sourceEditor(), originalEditor);
-    sourceEditor().focus();
     const markdown = '# Research\n\nUse **two** samples with $x=2$.';
-    await change(sourceEditor(), markdown);
-    assert.equal(document.activeElement, originalEditor);
+    await edit('原文', markdown, 4);
+    assert.equal(document.activeElement, editor('原文').contentDOM);
+    assert.equal(raw('原文'), null);
+    assert.equal(preview('原文'), null, 'the live editor has no separate reading pane');
+    assert.equal(editor('原文').dom.querySelector('strong').textContent, 'two');
+    await click(mode('原文', 'markdown-preview'));
+    assert.equal(editor('原文'), null, 'the reading pane has no second editor');
+    assert.equal(raw('原文'), null);
     assert.equal(preview('原文').querySelector('h1').textContent, 'Research');
     assert.equal(preview('原文').querySelector('strong').textContent, 'two');
     assert.equal(preview('译文'), null);
     assert.equal(requests.length, 0);
+    await click(mode('原文', 'markdown'));
+    assert.equal(editor('原文').state.selection.main.head, 4);
+    assert.equal(editor('原文').state.doc.toString(), markdown);
 
     await React.act(async () => root.render(React.createElement(TranslatorWorkspace, { ...props, status: { ...props.status, ready: true } })));
     await click(mode('译文', 'markdown'));
-    await key(sourceEditor(), 'Enter', { ctrlKey: true });
+    await key(editor('原文').contentDOM, 'Enter', { ctrlKey: true });
     assert.equal(requests[0].text, markdown);
-    assert.ok(sourceEditor().readOnly && targetEditor().readOnly);
+    assert.ok(editor('原文').state.readOnly && editor('译文').state.readOnly);
+    await click(mode('译文', 'markdown-preview'));
     await emit({ type: 'plan', job_id: 'md-1' });
     await emit({ type: 'segment_complete', translation: '## Partial' });
     assert.equal(preview('译文').querySelector('h2').textContent, 'Partial');
     await emit({ type: 'cancelled', translation: '## Partial' }, true);
-    assert.ok(targetEditor().readOnly, 'a paused translation retains its resumable result');
+    await click(mode('译文', 'markdown'));
+    assert.ok(editor('译文').state.readOnly, 'a paused translation retains its resumable result');
     await click(document.querySelector('.translate-button'));
     assert.equal(requests[1].job_id, 'md-1');
     const completed = '## Result\n\n$x=2$';
     await emit({ type: 'complete', job_id: 'md-1', translation: completed, model: 'test' }, true);
-    assert.equal(targetEditor().readOnly, false);
-    await change(targetEditor(), '## Proofread');
+    assert.equal(editor('译文').state.readOnly, false);
+    await edit('译文', '## Proofread', 5);
+    await click(mode('译文', 'markdown-preview'));
     assert.equal(preview('译文').querySelector('h2').textContent, 'Proofread');
     assert.equal(saved.length, 1);
     assert.equal(saved[0].translation, completed);
@@ -112,11 +130,12 @@ test('Markdown mode keeps an editable source beside its preview and preserves th
     await click(document.querySelector('.side-nav [aria-label="设置"]'));
     assert.equal(preview('原文'), null);
     assert.equal(preview('译文'), null);
+    assert.equal(editor('原文'), null);
     await click(document.querySelector('.side-nav [aria-label="翻译"]'));
     assert.equal(preview('译文').querySelector('h2').textContent, 'Proofread');
     await click(mode('译文', 'text'));
-    assert.equal(targetEditor().value, '## Proofread');
-    assert.ok(targetEditor().readOnly);
+    assert.equal(raw('译文').value, '## Proofread');
+    assert.ok(raw('译文').readOnly);
   } finally {
     await React.act(async () => root.unmount());
     globalThis.fetch = originalFetch;

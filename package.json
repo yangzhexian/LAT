@@ -1,6 +1,6 @@
 {
   "name": "lat-local-translator",
-  "version": "0.2.3-beta.1",
+  "version": "0.2.3-beta.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,9 @@
     "pretest:frontend": "npm run prepare:mathjax"
   },
   "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
     "@tauri-apps/api": "^2.8.0",
     "@tauri-apps/plugin-dialog": "2.7.2",
     "@tauri-apps/plugin-shell": "^2.3.0",

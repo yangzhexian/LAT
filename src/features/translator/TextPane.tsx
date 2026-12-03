@@ -1,15 +1,18 @@
-import { lazy, memo, Suspense, useId } from "react";
+import { lazy, memo, Suspense, useId, useRef } from "react";
 import { Tabs } from "../../components/Controls";
+import type { LiveMarkdownSession } from "../../components/LiveMarkdownEditor";
 import { BoundedLatexPreview } from "./BoundedLatexPreview";
 import { LanguageSelect } from "./LanguageSelect";
 import "./textPane.css";
 
 const MarkdownPreview = lazy(() => import("../../components/MarkdownPreview").then(({ MarkdownPreview }) => ({ default: MarkdownPreview })));
+const LiveMarkdownEditor = lazy(() => import("../../components/LiveMarkdownEditor").then(({ LiveMarkdownEditor }) => ({ default: LiveMarkdownEditor })));
 
 const paneModes = [
   { value: "text", label: "文本" },
+  { value: "markdown", label: "Markdown 编辑" },
+  { value: "markdown-preview", label: "Markdown 预览" },
   { value: "latex", label: "LaTeX 预览" },
-  { value: "markdown", label: "Markdown" },
 ] as const;
 
 export type PaneMode = typeof paneModes[number]["value"];
@@ -44,7 +47,7 @@ export const TextPane = memo(function TextPane({
   onSubmit,
 }: TextPaneProps) {
   const id = useId();
-  const markdown = mode === "markdown" && visible;
+  const editorSession = useRef<LiveMarkdownSession | null>(null);
   return (
     <section className="text-pane">
       <header className="pane-header">
@@ -56,29 +59,32 @@ export const TextPane = memo(function TextPane({
           onChange={onModeChange} className="pane-actions" />
       </header>
       <div id={`${id}-${mode}-panel`} role="tabpanel" aria-labelledby={`${id}-${mode}-tab`}
-        className={markdown ? "pane-body pane-split" : "pane-body"}>
-        {mode === "latex" && visible ? <BoundedLatexPreview value={value} /> : (
-          <div className="pane-editor">
-            {markdown && <label htmlFor={id + "-editor"} className="pane-caption">Markdown 源码</label>}
-            <textarea id={id + "-editor"} className="text-editor" aria-label={title} style={{ fontSize }}
-              value={value} readOnly={readOnly} onChange={(event) => onChange?.(event.target.value)}
-              onKeyDown={(event) => {
-                if (!readOnly && onSubmit && !event.nativeEvent.isComposing && event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                  event.preventDefault();
-                  onSubmit();
-                }
-              }}
-              placeholder={onSubmit ? "输入或粘贴需要翻译的文本" : "译文会显示在这里"} spellCheck={false} />
-          </div>
+        className="pane-body">
+        {mode === "text" && (
+          <textarea className="text-editor" aria-label={title} style={{ fontSize }}
+            value={value} readOnly={readOnly} onChange={(event) => onChange?.(event.target.value)}
+            onKeyDown={(event) => {
+              if (!readOnly && onSubmit && !event.nativeEvent.isComposing && event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                onSubmit();
+              }
+            }}
+            placeholder={onSubmit ? "输入或粘贴需要翻译的文本" : "译文会显示在这里"} spellCheck={false} />
         )}
-        {markdown && <div className="pane-preview">
-          <span className="pane-caption">实时预览</span>
+        {visible && mode === "latex" && <BoundedLatexPreview value={value} />}
+        {visible && mode === "markdown" && (
+          <Suspense fallback={<span className="empty-hint">正在载入编辑器…</span>}>
+            <LiveMarkdownEditor value={value} onChange={onChange} readOnly={readOnly} label={title}
+              fontSize={fontSize} onSubmit={onSubmit} sessionRef={editorSession} />
+          </Suspense>
+        )}
+        {visible && mode === "markdown-preview" && (
           <div className="pane-markdown-preview" role="region" aria-label={title + " Markdown 预览"} tabIndex={0}>
             <Suspense fallback={<span className="empty-hint">正在载入预览…</span>}>
               <MarkdownPreview value={value} />
             </Suspense>
           </div>
-        </div>}
+        )}
       </div>
       {paneModes.filter(option => option.value !== mode).map(option => (
         <div key={option.value} id={`${id}-${option.value}-panel`} role="tabpanel"

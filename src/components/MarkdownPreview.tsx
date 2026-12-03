@@ -1,20 +1,14 @@
 import { Fragment, memo, useDeferredValue, useMemo, useState, type ReactNode } from "react";
-import katex from "katex";
+import { renderFormulaHtml } from "../lib/renderFormula";
 import "./markdownPreview.css";
 import type { MarkedToken, Token } from "marked";
 import { MARKDOWN_PAGE_CHARS, MARKDOWN_PAGE_FORMULAS, tokenizeMarkdown, type MathToken } from "../lib/markdown";
 
 const Formula = memo(function Formula({ tex, display, raw }: { tex: string; display: boolean; raw: string }) {
-  try {
-    // Only KaTeX's trusted renderer supplies markup. Macros are scoped to this conversion.
-    const html = katex.renderToString(tex, {
-      displayMode: display, trust: false, throwOnError: true, strict: "ignore",
-      maxExpand: 500, maxSize: 20, macros: {},
-    });
-    return <span className="markdown-formula" dangerouslySetInnerHTML={{ __html: html }} />;
-  } catch {
-    return <code className="markdown-formula-source" title="公式暂时无法排版">{raw}</code>;
-  }
+  const html = renderFormulaHtml(tex, display);
+  return html === null
+    ? <code className="markdown-formula-source" title="公式暂时无法排版">{raw}</code>
+    : <span className="markdown-formula" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 function decodeText(text: string): string {
@@ -74,6 +68,14 @@ function documentNodes(tokens: Token[], formulaLimit: number) {
   }
   const nodes = children(tokens);
   return { nodes, limited: formulas > formulaLimit };
+}
+
+export function MarkdownBlock({ token }: { token: Token }) {
+  try {
+    return documentNodes([token], MARKDOWN_PAGE_FORMULAS).nodes;
+  } catch {
+    return <pre>{token.raw}</pre>;
+  }
 }
 
 export const MarkdownPreview = memo(function MarkdownPreview({ value, label }: { value: string; label?: string }) {

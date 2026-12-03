@@ -36,3 +36,6 @@
 .markdown-more button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--control); color: var(--text); }
 .markdown-more button:hover { background: var(--control-hover); }
 .markdown-more button:focus-visible { outline: 2px solid var(--accent); }
+.live-inline-code { padding: .1em .25em; border-radius: 4px; background: var(--control); font-family: Consolas, monospace; }
+.live-inline-link { color: var(--accent-soft); text-decoration: underline; text-underline-offset: .15em; }
+.live-inline-formula { cursor: text; }
