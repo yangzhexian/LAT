@@ -29,7 +29,11 @@ test("the active paragraph typesets other inline formulas and formatting at thei
   assert.ok(idle.some(r => r.source === "$code$" && r.spec.tagName === "code"));
   const editing = ranges(raw.indexOf("x"));
   assert.deepEqual(editing.filter(r => r.spec.widget).map(r => r.source), ["$y$"]);
-  assert.equal(ranges(0, raw.length).length, 0);
+  // A selection exposes all source markers and TeX, but keeps the natural
+  // advance of bold and code text when moving the caret or selecting a range.
+  assert.deepEqual(ranges(0, raw.length).map(r => [r.source, r.spec.tagName]), [
+    ["bold", "strong"], ["$code$", "code"],
+  ]);
   assert.deepEqual(ranges(raw.indexOf("$y$") + 3).filter(r => r.spec.widget).map(r => r.source), [String.raw`\(x\)`, "$y$"]);
 });
 

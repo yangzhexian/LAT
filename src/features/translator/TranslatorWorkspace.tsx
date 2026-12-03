@@ -4,7 +4,6 @@ import { Button, DangerButton, Notice } from "../../components/Controls";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cancelTranslation, translateStream } from "../../lib/api";
 import { languageName } from "../../lib/languages";
-import { normalizeForTranslation } from "../../lib/text";
 import { createProgressBatch, unicodeLength } from "../../lib/translationUpdates";
 import type {
   LocalStatus,
@@ -213,14 +212,16 @@ export function TranslatorWorkspace({
       if (isCurrent()) setProgress((current) => ({ ...current, ...event }));
     });
     let terminal = false;
-    const normalized = normalizeForTranslation(source, settings.removeLineBreaks);
     setBusy(true);
     const resume = !restart && canResume ? checkpoint.current : null;
     if (!resume) { clearCheckpoint(); setTranslation(""); setMetrics(null); setProgress(null); }
 
     setMessage("模型正在生成译文…");
     try {
-
+      const normalized = settings.removeLineBreaks
+        ? (await import("../../lib/text")).normalizeForTranslation(source, true)
+        : source;
+      if (!isCurrent() || activeController.signal.aborted) return;
       let finalEvent: StreamEvent | null = null;
       await translateStream(
         {

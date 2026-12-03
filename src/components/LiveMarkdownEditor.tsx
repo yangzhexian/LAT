@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Compartment, EditorState, StateEffect, StateField, Transaction, type ChangeSet, type Extension, type Range } from "@codemirror/state";
-import { Decoration, EditorView, keymap, placeholder, WidgetType } from "@codemirror/view";
+import { BlockWrapper, Decoration, EditorView, keymap, placeholder, WidgetType } from "@codemirror/view";
 import { history, historyField, historyKeymap, standardKeymap } from "@codemirror/commands";
-import type { Token } from "marked";
+import type { MarkedToken, Token } from "marked";
 import { MARKDOWN_PAGE_CHARS, tokenizeMarkdown } from "../lib/markdown";
 import { inlineMarkdownDecorations } from "../lib/inlineMarkdownDecorations";
 import { MarkdownBlock } from "./MarkdownPreview";
@@ -42,12 +42,46 @@ const focused = StateField.define<boolean>({
     return value;
   },
 });
+function sameRendering(first: Token, second: Token) {
+  // A reference definition elsewhere can change an otherwise untouched block.
+  return first === second || (first.raw === second.raw && JSON.stringify(first) === JSON.stringify(second));
+}
 const blocks = StateField.define<Block[]>({
   create: state => blocksOf(state.doc.toString()),
-  update: (value, tr) => tr.docChanged ? blocksOf(tr.newDoc.toString()) : value,
+  update(value, tr) {
+    if (!tr.docChanged) return value;
+    const previous = new Map(value.map(block => [tr.changes.mapPos(block.from, 1), block.token]));
+    const next = blocksOf(tr.newDoc.toString());
+    // Keep the measured layout of unchanged blocks across edits elsewhere.
+    for (const block of next) {
+      const original = previous.get(block.from);
+      if (original && sameRendering(original, block.token)) block.token = original;
+    }
+    return next;
+  },
 });
 
 const widgetRoots = new WeakMap<HTMLElement, Root>();
+const measuredHeight = new WeakMap<Token, number>();
+const widgetTokens = new WeakMap<Element, Token>();
+let blockObserver: ResizeObserver | undefined;
+
+function observeBlock(dom: HTMLElement, token: Token) {
+  if (typeof ResizeObserver === "undefined") return;
+  blockObserver ??= new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const token = widgetTokens.get(entry.target);
+      const height = entry.borderBoxSize[0]?.blockSize;
+      if (token && height) measuredHeight.set(token, height);
+    }
+  });
+  widgetTokens.set(dom, token);
+  blockObserver.observe(dom);
+}
+
+function headingPrefix(raw: string) {
+  return /^ {0,3}#{1,6}[ \t]+/.exec(raw)?.[0];
+}
 
 function hitOffset(dom: HTMLElement, raw: string, event: MouseEvent) {
   const doc = dom.ownerDocument;
@@ -79,21 +113,41 @@ function hitOffset(dom: HTMLElement, raw: string, event: MouseEvent) {
 class BlockWidget extends WidgetType {
   constructor(readonly token: Token) { super(); }
 
-  eq(other: BlockWidget) {
-    // A reference definition elsewhere may change the rendering of unchanged text.
-    return this.token === other.token || (this.token.raw === other.token.raw &&
-      JSON.stringify(this.token) === JSON.stringify(other.token));
-  }
+  eq(other: BlockWidget) { return sameRendering(this.token, other.token); }
+
+  get estimatedHeight() { return measuredHeight.get(this.token) ?? -1; }
 
   toDOM(view: EditorView) {
     const dom = view.dom.ownerDocument.createElement("div");
     dom.className = "live-markdown-block markdown-document";
+    const token = this.token as MarkedToken;
+    dom.dataset.kind = token.type;
+    if (token.type === "code" && /^ {0,3}(?:`{3,}|~{3,})/.test(token.raw)) dom.classList.add("live-fenced-code");
+    // Both representations share a footprint, including code fences, hidden
+    // destinations and multi-line math. The ghost occupies no accessible or
+    // selectable content and is only mounted for visible CodeMirror widgets.
+    if (token.type !== "heading" && (token.type !== "paragraph" ||
+        token.tokens.some(child => child.type !== "text"))) {
+      dom.dataset.source = token.raw.replace(/\n+$/, "");
+    }
+    if (token.type === "heading") {
+      const prefix = headingPrefix(token.raw);
+      if (prefix) dom.style.setProperty("--live-heading-prefix", JSON.stringify(prefix));
+    }
+    observeBlock(dom, this.token);
     const root = createRoot(dom);
     widgetRoots.set(dom, root);
-    root.render(<MarkdownBlock token={this.token} />);
+    // React commits the detached root after CodeMirror inserts its widget.
+    // Keep a returning block at its last size through that first measurement.
+    const previousHeight = measuredHeight.get(this.token);
+    if (previousHeight) dom.style.minHeight = `${previousHeight}px`;
+    root.render(<div className="live-markdown-rendered" ref={element => {
+      if (element) dom.style.removeProperty("min-height");
+    }}><MarkdownBlock token={this.token} /></div>);
     dom.addEventListener("mousedown", event => {
       if (event.button !== 0 || view.state.readOnly) return;
       event.preventDefault();
+      measuredHeight.set(this.token, dom.getBoundingClientRect().height);
       // Prefer the clicked text over a geometric estimate (e.g. the same word in
       // a rendered heading starts after its # marker in the source).
       const head = view.posAtDOM(dom) + hitOffset(dom, this.token.raw, event);
@@ -105,6 +159,7 @@ class BlockWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement) {
+    blockObserver?.unobserve(dom);
     const root = widgetRoots.get(dom);
     // CodeMirror may be destroyed inside its parent's React commit.
     if (root) queueMicrotask(() => root.unmount());
@@ -114,23 +169,53 @@ class BlockWidget extends WidgetType {
 
 function project(state: EditorState) {
   const ranges: Range<Decoration>[] = [];
+  const wrappers: Range<BlockWrapper>[] = [];
+  const activeHeights = new Map<number, number>();
   const editable = state.field(focused) && !state.readOnly;
   for (const block of state.field(blocks)) {
     const active = editable && state.selection.ranges.some(range => range.from <= block.to && range.to >= block.from);
     if (!active) {
       ranges.push(Decoration.replace({ block: true, widget: new BlockWidget(block.token) }).range(block.from, block.to));
-    } else if ((block.token.type === "paragraph" || block.token.type === "heading") && block.to - block.from <= MARKDOWN_PAGE_CHARS) {
-      ranges.push(...inlineMarkdownDecorations(block.token, state.sliceDoc(block.from, block.to), block.from, state.selection));
+    } else {
+      const token = block.token as MarkedToken;
+      const first = state.doc.lineAt(block.from);
+      const last = state.doc.lineAt(block.to);
+      const height = measuredHeight.get(token);
+      if (height) activeHeights.set(first.from, height);
+      const classes = ["live-markdown-source", `live-source-${token.type}`];
+      if (token.type === "heading") classes.push(`live-h${token.depth}`);
+      wrappers.push(BlockWrapper.create({ tagName: "div", attributes: { class: classes.join(" ") } }).range(first.from, block.to));
+      ranges.push(Decoration.line({ class: "live-block-start" }).range(first.from));
+      ranges.push(Decoration.line({ class: "live-block-end" }).range(last.from));
+      // These rows can use heading/code fonts or stretch to a formula's height.
+      // Mark their runs so CodeMirror measures its normal prose probe when
+      // estimating offscreen lines, never a short styled line picked at random.
+      ranges.push(Decoration.mark({ class: "live-source-text" }).range(block.from, block.to));
+      if (token.type === "heading") {
+        const prefix = headingPrefix(first.text);
+        if (prefix) ranges.push(Decoration.mark({ class: "live-heading-marker" }).range(first.from, first.from + prefix.length));
+      }
+      if (token.type === "list" || token.type === "blockquote") {
+        for (let line = first; ; line = state.doc.line(line.number + 1)) {
+          const marker = token.type === "list" ? /^ {0,3}(?:[-+*]|\d+[.)])[ \t]+/.exec(line.text) : /^ {0,3}> ?/.exec(line.text);
+          if (marker) ranges.push(Decoration.mark({ class: "live-block-marker" }).range(line.from, line.from + marker[0].length));
+          if (line.number === last.number) break;
+        }
+      }
+      if ((token.type === "paragraph" || token.type === "heading") && block.to - block.from <= MARKDOWN_PAGE_CHARS) {
+        ranges.push(...inlineMarkdownDecorations(token, state.sliceDoc(block.from, block.to), block.from, state.selection));
+      }
     }
   }
-  return Decoration.set(ranges, true);
+  return { decorations: Decoration.set(ranges, true), wrappers: BlockWrapper.set(wrappers), activeHeights };
 }
 
 const projection = StateField.define({
   create: project,
   update: (value, tr) => tr.docChanged || tr.selection || tr.reconfigured || tr.effects.some(e => e.is(focusChanged))
     ? project(tr.state) : value,
-  provide: field => EditorView.decorations.from(field),
+  provide: field => [EditorView.decorations.from(field, value => value.decorations),
+    EditorView.blockWrappers.from(field, value => value.wrappers)],
 });
 
 // Translate logical CM offsets back to the original Markdown. Unedited CRLFs
@@ -224,6 +309,16 @@ export function LiveMarkdownEditor(props: Props) {
       } }),
       keymap.of([...historyKeymap, ...standardKeymap]),
       EditorView.updateListener.of(update => {
+        if (update.state.field(projection) !== update.startState.field(projection) || update.viewportChanged) {
+          // A BlockWrapper's attributes participate in its DOM identity.
+          // Changing them on the first IME input would detach the composing
+          // text node. Update this presentation-only size on the existing DOM.
+          const heights = update.state.field(projection).activeHeights;
+          for (const node of update.view.contentDOM.querySelectorAll<HTMLElement>(".live-markdown-source")) {
+            const height = heights.get(update.view.posAtDOM(node));
+            node.style.setProperty("--live-block-height", height ? `${height}px` : "");
+          }
+        }
         if (!update.docChanged || update.transactions.some(tr => tr.annotation(Transaction.remote))) return;
         source.current = changedSource(source.current, update.changes);
         current.current.onChange?.(source.current);

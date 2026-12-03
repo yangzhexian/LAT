@@ -70,9 +70,9 @@ export function inlineMarkdownDecorations(
         if (offset >= 0 && item.text.length && !raw.includes("\n")) {
           const body = left + offset;
           const end = body + item.text.length;
+          result.push(styles[item.type].range(body, end));
           if (!active) {
             if (left < body) result.push(hidden.range(left, body));
-            result.push(styles[item.type].range(body, end));
             if (end < right) result.push(hidden.range(end, right));
           }
           if ("tokens" in item) visit(item.tokens, pos + offset);

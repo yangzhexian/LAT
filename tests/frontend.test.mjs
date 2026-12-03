@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { build } from 'esbuild';
 import ts from 'typescript';
 import 'fake-indexeddb/auto';
 
@@ -10,7 +11,8 @@ async function loadTS(file, transform = (s) => s) {
   return import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
 }
 const history = await loadTS('src/lib/history.ts');
-const text = await loadTS('src/lib/text.ts');
+const textBundle = await build({ entryPoints: ['src/lib/text.ts'], bundle: true, format: 'esm', write: false });
+const text = await import('data:text/javascript;base64,' + Buffer.from(textBundle.outputFiles[0].contents).toString('base64'));
 const api = await loadTS('src/lib/api.ts', (s) => s.replace('import.meta.env.VITE_GATEWAY_URL', 'undefined').replace('import.meta.env.DEV', 'false'));
 
 test('history persists newest 30 records, supports deletion and clear', async () => {
@@ -32,6 +34,42 @@ test('history persists newest 30 records, supports deletion and clear', async ()
 test('line joining preserves math backslashes', () => {
   const formula = String.raw`$$\boldsymbol{x} \in A, \|x\|^2$$`;
   assert.equal(text.normalizeForTranslation('one\ntwo\n\n' + formula, true), 'one two\n\n' + formula);
+});
+
+test('only prose soft breaks are joined around Markdown blocks and explicit hard breaks', () => {
+  const sections = [
+    ['# 标题\n第一\n段落', '# 标题\n第一段落'],
+    ['Subheading\n----------'],
+    ['1. First\n2. Second\n   - Nested\n     - [ ] Task\n   continuation'],
+    ['- One\n- Two\n+ Three\n* Four'],
+    ['Excerpt\n2) first copied item\n3) another'],
+    ['> Quote\n> continues'],
+    ['A | B\n--- | ---\nx | y'],
+    ['~~~md\n1. one\n\n  - two\n~~~'],
+    ['    four space indent\n\tsecond line'],
+    ['[source]: /report.md\n  "Title"'],
+    ['$$\nx_1 + x_2\n= y\n$$'],
+    ['\\[\na\n+ b\n\\]'],
+    ['before\n\\(a\n+b\\)\nafter', 'before \\(a\n+b\\) after'],
+    ['\\(a\nb\n+ c\\)'],
+    ['A span `one\ntwo` follows\nhere', 'A span `one\ntwo` follows here'],
+    ['one  \ntwo\\\nthree\nfour', 'one  \ntwo\\\nthree four'],
+    ['3.14\nis not a list', '3.14 is not a list'],
+    ['```cpp\n  int x;\n\nstill code\n'],
+  ];
+  const source = sections.map(([input]) => input).join('\n\n');
+  const expected = sections.map(([input, output = input]) => output).join('\n\n');
+  assert.equal(text.normalizeForTranslation(source, true), expected);
+  assert.equal(text.normalizeForTranslation(source, false), source);
+});
+
+test('line joining preserves mixed structural line endings and handles long documents', () => {
+  const input = 'Title\r\n=====\r\n\r\n1. A\r2. B\n\none\r\ntwo\r\n\r\n中\r文\r';
+  const expected = 'Title\r\n=====\r\n\r\n1. A\r2. B\n\none two\r\n\r\n中文\r';
+  assert.equal(text.normalizeForTranslation(input, true), expected);
+  assert.equal(text.normalizeForTranslation(input, false), input);
+  assert.equal(text.normalizeForTranslation('Wrapped\nsentence\n\n- Item\n- Next\n\n'.repeat(1000), true),
+    'Wrapped sentence\n\n- Item\n- Next\n\n'.repeat(1000));
 });
 
 test('SSE completion, error and truncated transport are distinguished', async () => {

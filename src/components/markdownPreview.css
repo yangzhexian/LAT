@@ -4,15 +4,20 @@
 .markdown-document > :last-child { margin-bottom: 0; }
 .markdown-document p, .markdown-document ul, .markdown-document ol,
 .markdown-document pre, .markdown-document table, .markdown-document blockquote { margin-block: 0 0.85em; }
-.markdown-document :is(h1, h2, h3, h4, h5, h6) { margin: 1.1em 0 0.4em; line-height: 1.3; font-weight: 650; }
-.markdown-document h1 { font-size: 1.65em; }
-.markdown-document h2 { font-size: 1.35em; }
-.markdown-document h3 { font-size: 1.15em; }
+.markdown-document :is(h1, h2, h3, h4, h5, h6) { margin: 1.1em 0 0.4em; }
+.markdown-document :is(h1, h2, h3, h4, h5, h6), .live-source-heading { line-height: 1.3; font-weight: 650; }
+.markdown-document h1, .live-h1 { font-size: 1.65em; }
+.markdown-document h2, .live-h2 { font-size: 1.35em; }
+.markdown-document h3, .live-h3 { font-size: 1.15em; }
+.live-h5 { font-size: .83em; }
+.live-h6 { font-size: .67em; }
 .markdown-document h1:first-child, .markdown-document h2:first-child { margin-top: 0; }
 .markdown-document ul, .markdown-document ol { padding-inline-start: 1.55em; }
 .markdown-document li > :last-child { margin-bottom: 0; }
 .markdown-document blockquote { margin-inline: 0; padding-inline-start: 12px; color: var(--muted); border-left: 3px solid var(--line); }
-.markdown-document code { padding: .1em .3em; border-radius: 4px; background: var(--control); font: .91em/1.55 "Cascadia Mono", Consolas, ui-monospace, monospace; }
+.markdown-document code, .live-inline-code { padding: .1em .3em; border-radius: 4px; background: var(--control); }
+.markdown-document code, .live-inline-code, .live-source-code > .cm-line, .live-fenced-code pre,
+.live-markdown-block[data-kind="code"]::before { font: .91em/1.55 "Cascadia Mono", Consolas, ui-monospace, monospace; }
 .markdown-document pre { max-width: 100%; overflow: auto; padding: 10px 12px; border-radius: 7px; background: var(--control); }
 .markdown-document pre code { padding: 0; border-radius: 0; background: transparent; white-space: pre; overflow-wrap: normal; }
 .markdown-document :is(.markdown-link, a) { color: var(--accent-soft); text-decoration: underline; text-underline-offset: .15em; }
@@ -36,6 +41,5 @@
 .markdown-more button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--control); color: var(--text); }
 .markdown-more button:hover { background: var(--control-hover); }
 .markdown-more button:focus-visible { outline: 2px solid var(--accent); }
-.live-inline-code { padding: .1em .25em; border-radius: 4px; background: var(--control); font-family: Consolas, monospace; }
 .live-inline-link { color: var(--accent-soft); text-decoration: underline; text-underline-offset: .15em; }
 .live-inline-formula { cursor: text; }

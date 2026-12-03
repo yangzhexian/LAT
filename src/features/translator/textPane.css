@@ -20,6 +20,7 @@
   min-width: 0;
   min-height: 0;
 }
+.pane-body .text-editor:focus-visible { outline: none; }
 .pane-markdown-preview {
   min-height: 0;
   flex: 1;

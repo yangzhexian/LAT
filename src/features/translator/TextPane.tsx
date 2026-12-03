@@ -10,9 +10,9 @@ const LiveMarkdownEditor = lazy(() => import("../../components/LiveMarkdownEdito
 
 const paneModes = [
   { value: "text", label: "文本" },
-  { value: "markdown", label: "Markdown 编辑" },
-  { value: "markdown-preview", label: "Markdown 预览" },
-  { value: "latex", label: "LaTeX 预览" },
+  { value: "markdown", label: "编辑", fullLabel: "Markdown 编辑" },
+  { value: "markdown-preview", label: "预览", fullLabel: "Markdown 预览" },
+  { value: "latex", label: "LaTeX", fullLabel: "LaTeX 预览" },
 ] as const;
 
 export type PaneMode = typeof paneModes[number]["value"];

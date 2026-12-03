@@ -84,6 +84,12 @@ test('inline Markdown editing and the reading view share the document and preser
     const props = { status: { ready: false, model_configured: 'test' }, settings: { layout: 'horizontal', autoFont: false, removeLineBreaks: false }, onSettingsChange() {}, onDisable() {} };
     await React.act(async () => root.render(React.createElement(TranslatorWorkspace, props)));
     await click(document.querySelector('.side-nav [aria-label="翻译"]'));
+    for (const title of ['原文', '译文']) {
+      const tabs = [...document.querySelectorAll(`[aria-label="${title}显示模式"] [role="tab"]`)];
+      assert.deepEqual(tabs.map(tab => tab.textContent), ['文本', '编辑', '预览', 'LaTeX']);
+      assert.deepEqual(tabs.slice(1).map(tab => tab.getAttribute('aria-label')), ['Markdown 编辑', 'Markdown 预览', 'LaTeX 预览']);
+      assert.ok(tabs.slice(1).every(tab => tab.title === tab.getAttribute('aria-label')));
+    }
     await key(mode('原文', 'text'), 'ArrowRight');
     assert.equal(mode('原文', 'markdown').getAttribute('aria-selected'), 'true');
     assert.equal(document.activeElement, mode('原文', 'markdown'));
@@ -136,6 +142,18 @@ test('inline Markdown editing and the reading view share the document and preser
     await click(mode('译文', 'text'));
     assert.equal(raw('译文').value, '## Proofread');
     assert.ok(raw('译文').readOnly);
+
+    await React.act(async () => root.render(React.createElement(TranslatorWorkspace, {
+      ...props, status: { ...props.status, ready: true }, settings: { ...props.settings, removeLineBreaks: true },
+    })));
+    const wrapped = 'Introductory\nparagraph.\n\n1. First\n2. Second\n   - Nested\n   - Items';
+    const submitted = wrapped.replace('Introductory\n', 'Introductory ');
+    await edit('原文', wrapped, 2);
+    await key(editor('原文').contentDOM, 'Enter', { ctrlKey: true });
+    assert.equal(requests.at(-1).text, submitted);
+    await emit({ type: 'complete', job_id: 'md-lists', translation: '完成', model: 'test' }, true);
+    assert.equal(saved.at(-1).source, wrapped);
+    assert.equal(saved.at(-1).submittedText, submitted);
   } finally {
     await React.act(async () => root.unmount());
     globalThis.fetch = originalFetch;

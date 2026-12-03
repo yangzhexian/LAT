@@ -80,6 +80,23 @@ test("in-place Markdown edits source ranges, preserves CRLF, and resumes undo an
     await click(repeated[1]);
     assert.equal(restored.state.selection.main.head, value.lastIndexOf("x"));
     assert.equal(document.querySelectorAll(".live-inline-formula").length, 1);
+
+    await act(async () => restored.contentDOM.blur());
+    value = "## Typography\n\nKeep **bold** stable.";
+    await mount();
+    const heading = document.querySelector(".live-markdown-block h2");
+    heading.closest(".live-markdown-block").getBoundingClientRect = () => new w.DOMRect(0, 0, 240, 45);
+    await click(heading);
+    const sourceHeading = document.querySelector(".live-source-heading.live-h2");
+    assert.equal(sourceHeading.style.getPropertyValue("--live-block-height"), "45px");
+    assert.equal(sourceHeading.querySelector(".live-heading-marker").textContent, "## ");
+    const end = restored.state.doc.line(1).to;
+    await act(async () => restored.dispatch({ changes: { from: end, insert: "编" }, selection: { anchor: end + 1 } }));
+    // Chromium keeps the active composition on the original editable subtree.
+    assert.equal(document.querySelector(".live-source-heading"), sourceHeading);
+    const strong = restored.state.doc.toString().indexOf("bold");
+    await act(async () => restored.dispatch({ selection: { anchor: strong + 1 } }));
+    assert.equal(document.querySelector(".live-source-paragraph strong").textContent, "bold");
   } finally {
     await act(async () => root.unmount());
     dom.window.close();
