@@ -8,6 +8,12 @@ LAT 默认在本机完成模型推理和文本处理，不将翻译内容发送�
 >
 > 当前 Windows 版本仅支持 NVIDIA CUDA 与 GGUF 模型。安装包不包含模型权重和运行时文件。
 
+## 30 秒认识 LAT
+
+从一段英文单摆笔记开始，观看 LAT 在本机翻译原文、排版公式、打开划词浮窗，并记住上次使用的模型。短片配有中文字幕。[下载 2K MP4](docs/media/lat-intro.mp4?raw=true)
+
+https://github.com/user-attachments/assets/37612e32-d62c-4236-a1e8-ce66bfe55b81
+
 ## 功能概览
 
 - Windows 划词翻译：选中文字后点击浮标或按自定义快捷键，在独立浮窗中使用当前本地模型翻译
