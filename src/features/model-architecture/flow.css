@@ -1,0 +1,61 @@
+.ma-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 24px;
+  pointer-events: stroke;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  outline: none;
+}
+
+.ma-edge-hit:focus-visible {
+  stroke: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.ma-explorer .ma-connections > path { opacity: .85; }
+
+.ma-explorer .ma-connections > path[data-inspected="true"] {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  opacity: 1;
+}
+
+.ma-explorer[data-motion="paused"] .ma-flow-particles { visibility: hidden; }
+
+.ma-edge-popover {
+  position: fixed;
+  z-index: 20;
+  width: max-content;
+  max-width: min(276px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--panel-raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.ma-edge-popover strong { display: block; font-weight: 600; }
+.ma-edge-popover p { margin: 4px 0 0; color: var(--muted); }
+.ma-edge-popover[role="dialog"] { padding-right: 36px; }
+.ma-edge-popover button {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  cursor: pointer;
+}
+.ma-edge-popover button:hover { color: var(--text); background: var(--control-hover); }
+.ma-edge-popover button:focus-visible { outline: 2px solid var(--accent); }

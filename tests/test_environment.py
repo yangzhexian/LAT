@@ -1,10 +1,21 @@
 import unittest
 from unittest.mock import patch
 
+from local_translator.catalog import INDEX_NATIVELONG_ID, INDEX_TRANSLATE_ID, MODEL_ID
 from local_translator.environment import inspect_download_environment
 
 
 class EnvironmentTests(unittest.TestCase):
+    @patch("local_translator.environment.detect_nvidia_gpus", return_value=[{"name": "Test", "total_vram_gib": 12}])
+    def test_index_models_are_selectable_without_changing_default_recommendation(self, _detect):
+        for model in (INDEX_TRANSLATE_ID, INDEX_NATIVELONG_ID):
+            result = inspect_download_environment(model)
+            self.assertEqual(result["model"], model)
+            self.assertEqual(result["recommended_model"], MODEL_ID)
+            current = next(option for option in result["models"] if option["id"] == model)
+            self.assertTrue(current["fits_total_vram"])
+            self.assertFalse(current["recommended"])
+
     @patch("local_translator.environment.subprocess.run")
     def test_reports_ready_gpu(self, run):
         run.return_value.returncode = 0

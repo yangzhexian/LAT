@@ -1,3 +1,4 @@
+import { modelDisplayName } from "../../lib/modelName";
 import { useEffect, useRef, useState } from "react";
 import { Button, EmptyState, Notice } from "../../components/Controls";
 import { exportHistory, getHistoryRecord, getHistoryStats, readHistoryPage, type HistoryCursor, type HistoryFilters, type HistorySummary, type TranslationHistory } from "../../lib/history";
@@ -122,7 +123,7 @@ export function HistoryPage({ settings, revision, busy, error: mutationError, on
     <div className="history-filters">
       <label className="history-search"><span>搜索全文</span><input type="search" value={query} placeholder="搜索原文和译文" onChange={(event) => setQuery(event.target.value)} /></label>
       {([['sourceLanguage', '原文语言'], ['targetLanguage', '译文语言']] as const).map(([key, label]) => <label key={key}><span>{label}</span><select value={filters[key] || ""} onChange={(event) => changeFilter(key, event.target.value)}><option value="">全部语言</option>{LANGUAGES.filter((language) => key === "sourceLanguage" || language.code !== "auto").map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}</select></label>)}
-      <label><span>模型</span><select value={filters.model || ""} onChange={(event) => changeFilter("model", event.target.value)}><option value="">全部模型</option>{[...new Set([...stats.models, ...(filters.model ? [filters.model] : [])])].map((model) => <option key={model} value={model}>{model}</option>)}</select></label>
+      <label><span>模型</span><select value={filters.model || ""} onChange={(event) => changeFilter("model", event.target.value)}><option value="">全部模型</option>{[...new Set([...stats.models, ...(filters.model ? [filters.model] : [])])].map((model) => <option key={model} value={model}>{modelDisplayName(model)}</option>)}</select></label>
       <label><span>来源</span><select value={filters.origin || ""} onChange={(event) => changeFilter("origin", event.target.value)}><option value="">全部来源</option><option value="workspace">工作区</option><option value="selection">划词翻译</option></select></label>
     </div>
     <div className="history-toolbar"><Button disabled={!filtered} onClick={clearFilters}>清除筛选</Button><span>导出当前筛选的完整记录</span><Button disabled={working || loading || Boolean(error)} onClick={() => void download("json")}>导出 JSON</Button><Button disabled={working || loading || Boolean(error)} onClick={() => void download("md")}>导出 Markdown</Button></div>
@@ -132,7 +133,7 @@ export function HistoryPage({ settings, revision, busy, error: mutationError, on
     {error ? <Notice tone="error">{error}<Button onClick={() => setReload((value) => value + 1)}>重试读取</Button></Notice> : loading ? <Notice>正在读取历史记录…</Notice> : !items.length ? <EmptyState title={filtered ? "没有符合筛选条件的记录" : "还没有翻译历史"} action={filtered ? <Button onClick={clearFilters}>清除筛选</Button> : undefined}>{filtered ? "尝试其他关键词、语言、模型或来源。" : "完成翻译后，记录会出现在这里。"}</EmptyState> : <>
       <p className="history-page-count" role="status">第 {cursors.length} 页，本页 {items.length} 条{filtered ? "，已应用筛选" : ""}</p>
       <div className="history-grid">{items.map((row) => <article className={"history-card" + (expanded === row.id ? " is-expanded" : "")} key={row.id}>
-        <div className="history-meta">{row.origin === "selection" ? "划词翻译" : "工作区"}，{new Date(row.createdAt).toLocaleString()}，{row.sourceLanguage} 译为 {row.targetLanguage}，{row.model}</div>
+        <div className="history-meta">{row.origin === "selection" ? "划词翻译" : "工作区"}，{new Date(row.createdAt).toLocaleString()}，{row.sourceLanguage} 译为 {row.targetLanguage}，{modelDisplayName(row.model)}</div>
         <p className="history-excerpt">{row.sourcePreview}</p><p className="history-excerpt history-translation-excerpt">{row.translationPreview}</p>
         <Button className="history-expand mini-button" aria-expanded={expanded === row.id} onClick={() => setExpanded((current) => current === row.id ? null : row.id)}>{expanded === row.id ? "收起完整记录" : "查看完整记录"}</Button>
         {expanded === row.id && <RecordBody id={row.id} />}

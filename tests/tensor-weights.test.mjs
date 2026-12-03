@@ -98,3 +98,14 @@ test('unknown and truncated tensors retain honest local totals and bounded shape
     assert.equal(document.querySelector('[role="tablist"]'), null);
   } finally { await h.close(); }
 });
+
+test('Index linear attention and the additional prediction block identify their stored tensors', async () => {
+  const { tensorRole } = await load();
+  for (const raw of ['attn_qkv.weight', 'attn_gate.weight', 'ssm_a', 'ssm_dt.bias', 'ssm_conv1d.weight']) {
+    assert.equal(tensorRole('blk.0.' + raw).group, '线性注意力');
+  }
+  assert.equal(tensorRole('blk.0.ssm_dt.bias').label, '时间步长（偏置）');
+  assert.equal(tensorRole('blk.32.nextn.eh_proj.weight').group, '附加预测块');
+  assert.equal(tensorRole('blk.32.nextn.shared_head_norm.weight').label, '预测输出归一化');
+  assert.equal(tensorRole('blk.3.post_attention_norm.weight').group, 'Norm');
+});

@@ -50,7 +50,8 @@ test('popup listens before handshake, waits for remembered target, and cleans up
   const requests = [];
   globalThis.fetch = async (url, init) => {
     assert.equal(init.headers.get('Authorization'), 'Bearer session-test');
-    if (url.endsWith('/admin/status')) return Response.json({ ready: true, model_configured: 'model', backend: 'llama.cpp' });
+    if (url.endsWith('/admin/status')) return Response.json({ ready: true, model_configured: 'other-model', backend: 'llama.cpp',
+      models: [{ name: 'job-model:q4', label: 'Job Model Q4' }] });
     if (url.endsWith('/translate/cancel')) return Response.json({ status: 'cancelling' });
     requests.push(JSON.parse(init.body));
     return new Response(new ReadableStream({ start(controller) {
@@ -82,13 +83,24 @@ test('popup listens before handshake, waits for remembered target, and cleans up
     assert.equal(requests[0].require_ready, true);
     assert.equal(document.documentElement.dataset.theme, 'dark');
     await React.act(async () => { snapshotResolve({ requestId: '101', text: 'Old source' }); await wait(); });
-    assert.match(document.querySelector('.selection-source-toggle').textContent, /7 字符/);
+    const sourceToggle = document.querySelector('.selection-source-toggle');
+    assert.match(sourceToggle.textContent, /Bonjour/);
+    await React.act(async () => sourceToggle.click());
+    assert.match(sourceToggle.textContent, /7 字符/);
+    assert.equal(document.querySelector('[aria-label="划词原文"]').value, 'Bonjour');
+    await React.act(async () => sourceToggle.click());
+    assert.equal(document.querySelector('[aria-label="划词原文"]'), null);
+    assert.equal(document.querySelector('.selection-model'), null);
     await React.act(async () => {
-      streamController.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ type: 'plan', job_id: 'only-this-job' }) + '\n\n'));
+      streamController.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ type: 'plan', job_id: 'only-this-job', model: 'job-model:q4' }) + '\n\n'));
       await wait();
     });
+    const model = document.querySelector('.selection-model');
+    assert.equal(model.textContent, 'Job Model Q4');
+    assert.equal(model.title, 'Job Model Q4');
     await event('selection-dismissed');
     assert.equal(document.querySelector('textarea').value, '');
+    assert.equal(document.querySelector('.selection-model'), null);
     assert.equal(emitted.filter(({ event }) => event === 'selection-history').length, 0);
     await React.act(async () => root.unmount());
     for (const set of listeners.values()) assert.equal(set.size, 0);
@@ -172,7 +184,7 @@ test('unpinned popup drags from title, icon and header while controls retain the
     });
     const pin = document.querySelector('[aria-label="固定窗口"]');
     assert.equal(pin.getAttribute('aria-pressed'), 'false');
-    for (const selector of ['.selection-header', '.selection-brand strong', '.selection-brand span', '.selection-brand svg path']) {
+    for (const selector of ['.selection-header', '.selection-brand', '.selection-brand strong', '.selection-brand svg path']) {
       await press(document.querySelector(selector));
     }
     assert.equal(dragCount(), 4);

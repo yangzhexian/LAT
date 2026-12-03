@@ -4,6 +4,7 @@ import hashlib
 import json
 import uuid
 import logging
+import re
 import time
 import threading
 from contextlib import closing, contextmanager
@@ -11,12 +12,13 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from .config import Settings
+from .catalog import INDEX_NATIVELONG_ID, INDEX_TRANSLATE_ID, MODEL_CATALOG, model_display_name
 from .errors import LlamaError, ModelBusyError
-from .prompts import build_translation_prompt, parse_translation_input
-from .quality import clean_model_output, is_fatal, protect_text, quality_issues
+from .prompts import build_translation_prompt, index_literal_retry_prompt, parse_translation_input
+from .quality import clean_model_output, index_prompt_echo, is_fatal, protect_text, quality_issues
 from .runtime import LlamaCppProcessManager
 from .jobs import TranslationCancelled, TranslationJob
-from .segments import split_source, token_cost
+from .segments import split_at_protected_spans, split_source, token_cost
 from .inference_telemetry import InferenceTelemetry
 from .scheduler import SchedulingError, TranslationScheduler
 
@@ -81,8 +83,8 @@ class TranslationEngine:
         if job is not None:
             job.cancel.set()
 
-    def _options(self, retry: bool = False) -> dict[str, Any]:
-        return {
+    def _options(self, retry: bool = False, model: str | None = None) -> dict[str, Any]:
+        options = {
             "temperature": 0.0 if retry else self.settings.temperature,
             "top_p": self.settings.top_p,
             "top_k": self.settings.top_k,
@@ -92,6 +94,10 @@ class TranslationEngine:
             "max_tokens": self.settings.max_output_tokens,
             "cache_prompt": self.settings.cache_prompt,
         }
+        if (model or self.settings.model_name) in (INDEX_TRANSLATE_ID, INDEX_NATIVELONG_ID):
+            options.update(temperature=0.0, top_p=1.0, top_k=-1, min_p=0.0, repeat_penalty=1.0,
+                           chat_template_kwargs={"enable_thinking": False})
+        return options
 
     @staticmethod
     def _estimate_tokens(text: str) -> int:
@@ -209,6 +215,14 @@ class TranslationEngine:
         for job in inactive[:max(0, len(inactive) - max_inactive)]:
             del self._jobs[job.id]
 
+    def resolve_request_model(self, requested: Any = None) -> str:
+        model = self.manager.serving_model()
+        if isinstance(requested, str) and requested in MODEL_CATALOG and requested != model:
+            raise TranslationRequestError(
+                f"请求的模型 {model_display_name(requested)} 与网关当前提供的模型 {model_display_name(model)} 不符。"
+                f"请在主窗口切换模型，或将请求的 model 设为 {model}", "model_mismatch")
+        return model
+
     def _get_job_locked(self, body: dict[str, Any]) -> TranslationJob:
         try:
             request = parse_translation_input(body, self.settings.default_target_language)
@@ -217,10 +231,11 @@ class TranslationEngine:
         source = request.source_text
         if len(source) > self.settings.max_input_chars:
             raise TranslationRequestError(f"待翻译文本过长（{len(source)} 字符），当前上限为 {self.settings.max_input_chars}")
+        model = self.resolve_request_model(body.get("_serving_model"))
         fingerprint = hashlib.sha256(json.dumps({
-            "request": asdict(request), "model": self.settings.model_name,
+            "request": asdict(request), "model": model,
             "owner": body.get("_owner", ""),
-            "runtime_root": str(self.settings.resolved_data_root), "options": self._options(),
+            "runtime_root": str(self.settings.resolved_data_root), "options": self._options(model=model),
         }, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
         now = time.monotonic()
         self._prune_jobs_locked()
@@ -240,13 +255,15 @@ class TranslationEngine:
                 job.cancel = body["_cancel"]
             job.updated_at = now
             return job
-        overhead = token_cost(build_translation_prompt(request, "")) + 256
-        budget = min(1200, (self.settings.num_ctx - overhead) // 3, self.settings.max_output_tokens // 2)
+        group_paragraphs = model == INDEX_NATIVELONG_ID and body.get("_request_source") != "selection"
+        overhead = token_cost(build_translation_prompt(request, "", model=model)) + 256
+        limit = 4096 if group_paragraphs else 1200
+        budget = min(limit, (self.settings.num_ctx - overhead) // 3, self.settings.max_output_tokens // 2)
         if budget < 64:
             raise TranslationRequestError("context_budget: 上下文或输出预算太小，请增加 num_ctx / max_output_tokens", "context_budget")
         self._prune_jobs_locked(max_inactive=7)
-        job = TranslationJob(uuid.uuid4().hex, fingerprint, source, self.settings.model_name,
-                             [(part, 0) for part in split_source(source, budget)])
+        job = TranslationJob(uuid.uuid4().hex, fingerprint, source, model,
+                             [(part, 0) for part in split_source(source, budget, group_paragraphs=group_paragraphs)])
         job.owner = body.get("_owner", "")
         if isinstance(body.get("_cancel"), threading.Event):
             job.cancel = body["_cancel"]
@@ -285,7 +302,8 @@ class TranslationEngine:
                         remaining = remaining.replace(token, "")
                     if content in job.cache:
                         events = iter([job.cache[content]])
-                    elif not content or not remaining.strip():
+                    elif (not content or not remaining.strip()
+                          or (depth > 0 and job.model == INDEX_TRANSLATE_ID and not any(c.isalnum() for c in remaining))):
                         events = iter([{"type": "complete", "translation": content, "model": job.model, "quality_issues": []}])
                     else:
                         in_flight = True
@@ -324,8 +342,13 @@ class TranslationEngine:
                     if job.cancel.is_set():
                         raise TranslationCancelled() from error
                     message = str(error)
-                    if depth < 2 and any(word in message.lower() for word in ("output_truncated", "context", "exceed")):
-                        smaller = split_source(part, max(32, token_cost(protect_text(part).protected) // 2))
+                    if depth < 2:
+                        smaller = []
+                        if job.model == INDEX_TRANSLATE_ID and any(issue in message for issue in (
+                                "missing_protected_token", "protected_content_mismatch", "protected_content_order")):
+                            smaller = split_at_protected_spans(part)
+                        elif any(word in message.lower() for word in ("output_truncated", "context", "exceed", "paragraphs_lost")):
+                            smaller = split_source(part, max(32, token_cost(protect_text(part).protected) // 2))
                         if len(smaller) > 1:
                             job.queue[index:index + 1] = [(item, depth + 1) for item in smaller]
                             self._active_job = None
@@ -384,14 +407,22 @@ class TranslationEngine:
             )
 
         protected = protect_text(request.source_text)
-        prompt = build_translation_prompt(request, protected.protected)
         client = self.manager.require_ready_server() if body.get("require_ready") is True else self.manager.ensure_server(cancel=cancel)
         model = client.resolve_model()
+        job = self._active_job
+        if job is not None and model != job.model:
+            raise TranslationRequestError(
+                f"翻译任务使用的模型 {model_display_name(job.model)} 已变为 {model_display_name(model)}，请重新翻译或重新启用原模型后续译", "model_mismatch")
         attempts = 2 if self.settings.retry_on_bad_output else 1
+        failed_protection = False
         for attempt in range(attempts):
             if cancel is not None and cancel.is_set():
                 raise TranslationCancelled()
-            current_prompt = prompt if attempt == 0 else build_translation_prompt(request, protected.protected, preserve_formatting=False)
+            current_prompt = build_translation_prompt(request, protected.protected, model=model, preserve_formatting=attempt == 0)
+            if model == INDEX_TRANSLATE_ID and failed_protection:
+                literal_prompt = index_literal_retry_prompt(request)
+                if token_cost(literal_prompt) + token_cost(request.source_text) + 256 < self.settings.num_ctx:
+                    current_prompt = literal_prompt
             started = time.perf_counter()
             raw_parts: list[str] = []
             final_response: dict[str, Any] = {}
@@ -399,8 +430,7 @@ class TranslationEngine:
             emitted_at = 0.0
             generated_chars = 0
             estimated_tokens = 0.0
-            from .segments import token_cost
-            options = self._options(retry=attempt > 0)
+            options = self._options(retry=attempt > 0, model=model)
             options["_cancel"] = cancel
             options["max_tokens"] = min(self.settings.max_output_tokens, self.settings.num_ctx - token_cost(current_prompt) - 256)
             if options["max_tokens"] < 32:
@@ -443,6 +473,13 @@ class TranslationEngine:
             raw = "".join(raw_parts)
             cleaned = clean_model_output(raw, protected)
             issues = quality_issues(raw, cleaned, protected, request.source_text)
+            if (model in (INDEX_TRANSLATE_ID, INDEX_NATIVELONG_ID) and "prompt_leak" not in issues
+                    and index_prompt_echo(cleaned, request.source_text)):
+                issues.append("prompt_leak")
+            if model == INDEX_NATIVELONG_ID:
+                source_breaks = len(re.findall(r"\n\s*\n", request.source_text))
+                if source_breaks and len(re.findall(r"\n\s*\n", cleaned)) < source_breaks:
+                    issues.append("paragraphs_lost")
             if final_response.get("done_reason") == "length":
                 issues.append("output_truncated")
             if not final_response:
@@ -461,7 +498,10 @@ class TranslationEngine:
                     "metrics": metrics,
                 }
                 return
-            self.logger.warning("Hy-MT2 streamed output rejected on attempt %s: %s", attempt + 1, issues)
+            self.logger.warning("%s streamed output rejected on attempt %s: %s", model, attempt + 1, issues)
+            failed_protection = any(issue in issues for issue in (
+                "missing_protected_token", "protected_content_mismatch", "protected_content_order"
+            ))
             if attempt + 1 < attempts:
                 yield {"type": "retry", "issues": issues}
 

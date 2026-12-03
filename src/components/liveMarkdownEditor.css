@@ -1,0 +1,65 @@
+.live-markdown-editor {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  color: var(--text);
+  background: var(--reading);
+}
+.live-markdown-editor .cm-editor { flex: 1; min-width: 0; min-height: 0; }
+.live-markdown-editor .cm-editor.cm-focused { outline: none; }
+.live-markdown-editor .cm-scroller {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  font: inherit;
+  line-height: 1.65;
+}
+.live-markdown-editor .cm-content {
+  box-sizing: border-box;
+  padding: 14px 16px;
+  min-height: 100%;
+  caret-color: var(--accent);
+}
+.live-markdown-editor .cm-line { padding: 0; }
+.live-markdown-editor .cm-placeholder { color: var(--muted); }
+.live-markdown-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  cursor: text;
+  white-space: normal;
+}
+.live-markdown-rendered, .live-markdown-block[data-source]::before { grid-area: 1 / 1; }
+.live-markdown-rendered { min-width: 0; display: flow-root; }
+.live-markdown-rendered > :first-child { margin-top: 0; }
+.live-markdown-rendered > :last-child { margin-bottom: 0; }
+.live-markdown-rendered > p { white-space: break-spaces; }
+.live-markdown-block[data-source]::before {
+  content: attr(data-source);
+  visibility: hidden;
+  user-select: none;
+  white-space: break-spaces;
+}
+.live-markdown-source { display: flex; flex-direction: column; }
+/* Don't allocate the entire height to a partial, virtualized source block. */
+.live-markdown-source:has(> .live-block-start):has(> .live-block-end) {
+  min-height: var(--live-block-height, 0px);
+}
+.live-markdown-source > .cm-line:last-child { flex-grow: 1; }
+.live-heading-marker, .live-markdown-rendered > :is(h1,h2,h3,h4,h5,h6)::before {
+  font-size: .62em;
+  font-weight: 400;
+  white-space: pre;
+  color: var(--muted);
+}
+.live-markdown-rendered > :is(h1,h2,h3,h4,h5,h6)::before {
+  content: var(--live-heading-prefix, "");
+  visibility: hidden;
+}
+.live-source-list .live-block-marker { display: inline-block; min-width: 1.55em; }
+.live-source-blockquote .live-block-marker { display: inline-block; min-width: 15px; }
+.live-source-blockquote { color: var(--muted); }
+.live-markdown-block[data-kind="code"]::before,
+.live-source-code > .cm-line { padding-inline: 12px; }
+.live-fenced-code .live-markdown-rendered pre { padding-block: 1lh 0; }
+.live-fenced-code .live-markdown-rendered pre code { font: inherit; }

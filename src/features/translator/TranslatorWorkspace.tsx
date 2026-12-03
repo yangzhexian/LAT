@@ -4,7 +4,7 @@ import { Button, DangerButton, Notice } from "../../components/Controls";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cancelTranslation, translateStream } from "../../lib/api";
 import { languageName } from "../../lib/languages";
-import { normalizeForTranslation } from "../../lib/text";
+import { modelDisplayName } from "../../lib/modelName";
 import { createProgressBatch, unicodeLength } from "../../lib/translationUpdates";
 import type {
   LocalStatus,
@@ -16,11 +16,12 @@ import { getHistoryStats, updateHistory, type TranslationHistory } from "../../l
 import { Icon, type IconName } from "../../components/Icon";
 import { HistoryPage } from "../history/HistoryPage";
 import { SettingsPanel } from "./SettingsPanel";
-import { TextPane } from "./TextPane";
+import { TextPane, type PaneMode } from "./TextPane";
 import type { SelectionTransfer } from "../../lib/selectionIntegration";
 
 interface TranslatorWorkspaceProps {
   status: LocalStatus;
+  selectedModel?: string;
   settings: UserSettings;
   onSettingsChange: (next: Partial<UserSettings>) => void;
   onDisable: () => void;
@@ -51,6 +52,7 @@ function completedMetrics(metrics: TranslationMetrics | null): string {
 
 export function TranslatorWorkspace({
   status,
+  selectedModel,
   settings,
   onSettingsChange,
   onDisable,
@@ -66,8 +68,8 @@ export function TranslatorWorkspace({
   const [targetLanguage, setTargetLanguage] = useState("en");
   const [source, setSource] = useState("");
   const [translation, setTranslation] = useState("");
-  const [sourcePreview, setSourcePreview] = useState(false);
-  const [targetPreview, setTargetPreview] = useState(false);
+  const [sourceMode, setSourceMode] = useState<PaneMode>("text");
+  const [targetMode, setTargetMode] = useState<PaneMode>("text");
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState<"translate" | "history" | "settings" | "model" | "architecture">(status.ready ? "translate" : "model");
   useEffect(() => { setPage((current) => current === "architecture" ? current : status.ready ? "translate" : "model"); }, [status.ready]);
@@ -213,14 +215,16 @@ export function TranslatorWorkspace({
       if (isCurrent()) setProgress((current) => ({ ...current, ...event }));
     });
     let terminal = false;
-    const normalized = normalizeForTranslation(source, settings.removeLineBreaks);
     setBusy(true);
     const resume = !restart && canResume ? checkpoint.current : null;
     if (!resume) { clearCheckpoint(); setTranslation(""); setMetrics(null); setProgress(null); }
 
     setMessage("模型正在生成译文…");
     try {
-
+      const normalized = settings.removeLineBreaks
+        ? (await import("../../lib/text")).normalizeForTranslation(source, true)
+        : source;
+      if (!isCurrent() || activeController.signal.aborted) return;
       let finalEvent: StreamEvent | null = null;
       await translateStream(
         {
@@ -288,6 +292,8 @@ export function TranslatorWorkspace({
     }
   }
 
+  const headerModel = status.active_model || selectedModel || status.resolved_model || status.model_configured;
+  const headerModelLabel = modelDisplayName(headerModel, status.models?.find((entry) => entry.name === headerModel)?.label);
   const speed = progress?.tokens_per_second != null ? Math.round(progress.tokens_per_second) : 0;
   const elapsed = progress?.elapsed_ms
     ? (progress.elapsed_ms / 1000).toFixed(1) + "s"
@@ -307,7 +313,7 @@ export function TranslatorWorkspace({
         </div>
         <div className="active-model">
           <span className={"status-dot " + (status.ready ? "ready" : "")} />
-          <span>{status.active_model || status.resolved_model || status.model_configured}<small>{status.ready ? "本地运行，已就绪" : "模型未启用"}</small></span>
+          <span>{headerModelLabel}<small>{status.ready ? "本地运行，已就绪" : "模型未启用"}</small></span>
         </div>
         <div className="header-action">{page === "history" ?
           <DangerButton disabled={!historyCount || busy || modelBusy || selectionBusy || historyUpdating} onClick={() => { if (!busyRef.current && !modelBusy && !selectionBusy && window.confirm("清空全部翻译历史？此操作无法撤销。")) void applyHistoryAction({ clear: true }); }}>清空历史</DangerButton> :
@@ -316,7 +322,7 @@ export function TranslatorWorkspace({
       </header>
       {modelError && <div className="model-error" role="alert">{modelError}</div>}
       {page === "model" && <section className="model-page">{status.ready ? <ModelDashboard interval={settings.telemetryInterval} windowSeconds={settings.telemetryWindow} reduceMotion={settings.reduceMotion} /> : setupContent}</section>}
-      {page === "architecture" && <section className="architecture-page"><ModelArchitecturePage interval={settings.telemetryInterval} reduceMotion={settings.reduceMotion} /></section>}
+      {page === "architecture" && <section className="architecture-page"><ModelArchitecturePage models={status.models} interval={settings.telemetryInterval} reduceMotion={settings.reduceMotion} /></section>}
       <div className="translation-page" hidden={page !== "translate"}>
       <div className="workspace-status" role="status">
         {busy || canResume ? `已完成 ${progress?.completed_chunks || 0}/${progress?.total_chunks || "…"} 段，${Math.floor((progress?.completed_chars || 0) / Math.max(1, progress?.total_chars || 1) * 100)}%，${message}` : message}
@@ -329,13 +335,13 @@ export function TranslatorWorkspace({
           languageDisabled={busy}
           language={sourceLanguage}
           value={source}
-          preview={sourcePreview}
+          mode={sourceMode}
           visible={page === "translate"}
           fontSize={sourceFontSize}
           onLanguageChange={changeSourceLanguage}
           readOnly={busy}
           onChange={setSource}
-          onPreviewChange={setSourcePreview}
+          onModeChange={setSourceMode}
           onSubmit={submit}
         />
         <div className="swap-column">
@@ -355,12 +361,13 @@ export function TranslatorWorkspace({
           languageDisabled={busy}
           language={targetLanguage}
           value={translation}
-          preview={targetPreview}
+          mode={targetMode}
           visible={page === "translate"}
           fontSize={targetFontSize}
-          readOnly
+          readOnly={targetMode !== "markdown" || busy || canResume}
+          onChange={setTranslation}
           onLanguageChange={changeTargetLanguage}
-          onPreviewChange={setTargetPreview}
+          onModeChange={setTargetMode}
         />
       </div>
       <footer className="translation-footer">

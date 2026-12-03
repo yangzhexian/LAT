@@ -44,4 +44,4 @@ class TranslationJob:
         }
 
     def checkpoint(self) -> dict[str, Any]:
-        return {**self.progress(), "translation": "".join(self.completed)}
+        return {**self.progress(), "translation": "".join(self.completed), "model": self.model}

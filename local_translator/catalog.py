@@ -7,6 +7,8 @@ MODEL_ID = "hy-mt2-7b:q6_k"
 MODEL_FILENAME = "HY-MT2-7B-Q6_K.gguf"
 MODEL_SIZE = 6_164_482_720
 MODEL_SHA256 = "88ef0aba59952a4cfe4be36cb5baf797dbb370bc60e9dcbd7297036021e52831"
+INDEX_TRANSLATE_ID = "index-translate-9b:q4_k_m"
+INDEX_NATIVELONG_ID = "index-nativelong-9b-v1.1:q4_k_m"
 
 
 @dataclass(frozen=True)
@@ -19,41 +21,41 @@ class DownloadAsset:
 
 @dataclass(frozen=True)
 class ModelVariant:
-    """A directly deployable Hy-MT2 GGUF variant."""
+    """A directly deployable, checksum-verified GGUF variant."""
 
     id: str
-    label: str
     parameter_size: str
     quantization: str
     filename: str
     size: int
     sha256: str
     recommended_vram_gib: float
-    quality_rank: int
+    quality_rank: int | None
     repo: str
+    family: str = "Hy-MT2"
+    revision: str = "main"
+    use_case: str = ""
+    modelscope_revision: str | None = None
+    version: str = ""
+
+    @property
+    def label(self) -> str:
+        model = f"{self.family} {self.version}" if self.version else self.family
+        return f"{model} {self.parameter_size} ({self.quantization})"
 
     @property
     def assets(self) -> tuple[DownloadAsset, ...]:
-        return (
-            DownloadAsset(
-                self.filename,
-                f"https://hf-mirror.com/{self.repo}/resolve/main/{self.filename}?download=true",
-                self.sha256,
-                self.size,
-            ),
-            DownloadAsset(
-                self.filename,
-                f"https://huggingface.co/{self.repo}/resolve/main/{self.filename}?download=true",
-                self.sha256,
-                self.size,
-            ),
-        )
+        hf_path = f"{self.repo}/resolve/{self.revision}/{self.filename}?download=true"
+        primary = f"https://hf-mirror.com/{hf_path}"
+        if self.modelscope_revision:
+            primary = f"https://modelscope.cn/models/{self.repo}/resolve/{self.modelscope_revision}/{self.filename}"
+        return tuple(DownloadAsset(self.filename, url, self.sha256, self.size)
+                     for url in (primary, f"https://huggingface.co/{hf_path}"))
 
 
 MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ModelVariant(
         "hy-mt2-1.8b:q4_k_m",
-        "Hy-MT2 1.8B · Q4_K_M",
         "1.8B",
         "Q4_K_M",
         "Hy-MT2-1.8B-Q4_K_M.gguf",
@@ -65,7 +67,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:q6_k",
-        "Hy-MT2 1.8B · Q6_K",
         "1.8B",
         "Q6_K",
         "Hy-MT2-1.8B-Q6_K.gguf",
@@ -77,7 +78,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:q8_0",
-        "Hy-MT2 1.8B · Q8_0",
         "1.8B",
         "Q8_0",
         "Hy-MT2-1.8B-Q8_0.gguf",
@@ -89,7 +89,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:2bit",
-        "Hy-MT2 1.8B · 2-bit",
         "1.8B",
         "2-bit",
         "Hy-MT2-1.8B-2Bit.gguf",
@@ -101,7 +100,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-1.8b:1.25bit",
-        "Hy-MT2 1.8B · 1.25-bit",
         "1.8B",
         "1.25-bit",
         "Hy-MT2-1.8B-1.25Bit.gguf",
@@ -113,7 +111,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-7b:q4_k_m",
-        "Hy-MT2 7B · Q4_K_M",
         "7B",
         "Q4_K_M",
         "Hy-MT2-7B-Q4_K_M.gguf",
@@ -125,7 +122,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-7b:q6_k",
-        "Hy-MT2 7B · Q6_K",
         "7B",
         "Q6_K",
         "HY-MT2-7B-Q6_K.gguf",
@@ -137,7 +133,6 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
     ),
     ModelVariant(
         "hy-mt2-7b:q8_0",
-        "Hy-MT2 7B · Q8_0",
         "7B",
         "Q8_0",
         "HY-MT2-7B-Q8_0.gguf",
@@ -147,9 +142,45 @@ MODEL_VARIANTS: tuple[ModelVariant, ...] = (
         100,
         "tencent/Hy-MT2-7B-GGUF",
     ),
+    ModelVariant(
+        id=INDEX_TRANSLATE_ID,
+        parameter_size="9B",
+        quantization="Q4_K_M",
+        filename="Index-Translate-9B.Q4_K_M.gguf",
+        size=5_780_090_304,
+        sha256="9cc6758b0007f4cbf42ea3400768cbff91ae74ef8d640e467158348426d33713",
+        recommended_vram_gib=10.0,
+        quality_rank=None,
+        repo="IndexTeam/Index-Translate-9B-GGUF",
+        family="Index-Translate",
+        revision="645939fbab839a656f1bc39975a872bc8ad749f8",
+        use_case="通用文本、术语与格式约束",
+        modelscope_revision="e86ec8b733c331ee393e3cd6b5fa732f8ae0b087",
+    ),
+    ModelVariant(
+        id=INDEX_NATIVELONG_ID,
+        version="v1.1",
+        parameter_size="9B",
+        quantization="Q4_K_M",
+        filename="Index-Nailong-9B.Q4_K_M.gguf",
+        size=5_629_108_800,
+        sha256="8ae7b1b66f52a854a3bfb65fff30ffc6bbda6db071b3c4d98972c2a3e61525f7",
+        recommended_vram_gib=10.0,
+        quality_rank=None,
+        repo="IndexTeam/Index-Nailong-9B-GGUF",
+        family="Index-NativeLong",
+        revision="6a495efa273b70f41ac94ce649b1bdb2465dc520",
+        use_case="论文、章节与长文翻译",
+        modelscope_revision="6587c532378a6c441a70e3080e1ded17a0cfb1ec",
+    ),
 )
 
 MODEL_CATALOG = {variant.id: variant for variant in MODEL_VARIANTS}
+
+
+def model_display_name(model: str) -> str:
+    variant = MODEL_CATALOG.get(model)
+    return variant.label if variant else model
 
 
 def get_model_variant(model_id: str | None = None) -> ModelVariant:
@@ -161,6 +192,8 @@ def model_options() -> list[dict[str, object]]:
         {
             "id": variant.id,
             "label": variant.label,
+            "family": variant.family,
+            "use_case": variant.use_case,
             "parameter_size": variant.parameter_size,
             "quantization": variant.quantization,
             "filename": variant.filename,

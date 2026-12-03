@@ -60,12 +60,9 @@ def detect_nvidia_gpus() -> list[dict[str, Any]]:
 def _recommended_variant(total_vram_gib: float | None):
     if total_vram_gib is None:
         return get_model_variant("hy-mt2-1.8b:q4_k_m")
-    fitting = [
-        variant
-        for variant in MODEL_VARIANTS
-        if total_vram_gib >= variant.recommended_vram_gib
-    ]
-    return max(fitting or list(MODEL_VARIANTS), key=lambda variant: variant.quality_rank)
+    ranked = [variant for variant in MODEL_VARIANTS if variant.quality_rank is not None]
+    fitting = [variant for variant in ranked if total_vram_gib >= variant.recommended_vram_gib]
+    return max(fitting or ranked, key=lambda variant: variant.quality_rank)
 
 
 def inspect_download_environment(model: str = MODEL_ID) -> dict[str, Any]:

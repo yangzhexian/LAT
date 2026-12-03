@@ -1,4 +1,4 @@
-import { actualLayerCount, isDense, teachingSteps, type ArchitectureView, type DetailedArchitecture } from "../features/model-architecture/architectureModel";
+import { actualLayerCount, isIndexHybrid, teachingSteps, type ArchitectureView, type DetailedArchitecture } from "../features/model-architecture/architectureModel";
 
 export const architectureNavigationKey = "lat.architecture-navigation.v1";
 export interface TensorNavigation { tab: "matrix" | "list"; selectedName: string | null }
@@ -41,11 +41,12 @@ export function readArchitectureNavigation(architecture: DetailedArchitecture, s
   const saved = records().find((item) => object(item) && item.model === architecture.model);
   if (!object(saved) || saved.signature !== signature || !object(saved.view) || !object(saved.tensor)) return null;
   const { level, layer } = saved.view;
-  if (typeof level !== "string" || !["overview", "layer", "attention", "ffn", "embedding", "output"].includes(level)) return null;
+  if (typeof level !== "string" || !["overview", "layer", "attention", "linear-attention", "ffn", "embedding", "output"].includes(level)) return null;
   if (typeof layer !== "number" || !Number.isSafeInteger(layer) || layer < 1 || layer > Math.max(1, actualLayerCount(architecture))) return null;
-  if (["layer", "attention", "ffn"].includes(level) && !actualLayerCount(architecture)) return null;
+  if (["layer", "attention", "linear-attention", "ffn"].includes(level) && !actualLayerCount(architecture)) return null;
+  if (level === "linear-attention" && !isIndexHybrid(architecture)) return null;
   const view = { level, layer } as ArchitectureView;
-  if (typeof saved.step !== "number" || !Number.isSafeInteger(saved.step) || saved.step < 0 || saved.step >= teachingSteps(view.level, isDense(architecture)).length) return null;
+  if (typeof saved.step !== "number" || !Number.isSafeInteger(saved.step) || saved.step < 0 || saved.step >= teachingSteps(view.level, architecture).length) return null;
   if (saved.tensor.tab !== "matrix" && saved.tensor.tab !== "list") return null;
   const selectedName = saved.tensor.selectedName;
   if (selectedName !== null && (typeof selectedName !== "string" || !architecture.block_tensors?.some((tensor) => tensor.layer === layer && tensor.name === selectedName))) return null;

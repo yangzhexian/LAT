@@ -1,6 +1,6 @@
 import { Button } from "../../components/Controls";
 import { useEffect, useState } from "react";
-import { formatBytes } from "../../lib/text";
+import { modelDisplayName } from "../../lib/modelName";
 import type { DownloadState, LocalStatus, ModelOption } from "../../types";
 
 interface ModelSelectorProps {
@@ -26,8 +26,13 @@ interface ModelSelectorProps {
   onRefresh: () => void;
 }
 
+function formatModelSize(bytes?: number): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "未知大小";
+  return (bytes / 1024 ** 3).toFixed(2) + " GiB";
+}
+
 function optionLabel(option: ModelOption): string {
-  return option.label + "，" + option.size_gib.toFixed(2) + " GiB";
+  return modelDisplayName(option.id, option.label) + "，" + formatModelSize(option.size_bytes ?? option.size_gib * 1024 ** 3);
 }
 
 export function ModelSelector({
@@ -74,7 +79,7 @@ export function ModelSelector({
   return (
     <section className="select-screen">
       <img className="hero-icon" src="/lat-icon.svg" alt="LAT" />
-      <p className="eyebrow">LOCAL TRANSLATION WORKSPACE</p>
+      <p className="eyebrow">Local Translation Workspace</p>
       <h1>选择本地模型</h1>
       <div className="service-pill">
         <span className={"status-dot " + (status?.runtime?.installed ? "ready" : "")} />
@@ -93,9 +98,9 @@ export function ModelSelector({
         >
           <summary className="download-card-header">
             <div>
-              <strong>{selectedLocalModel?.name || "请选择模型"}</strong>
+              <strong>{modelDisplayName(selectedLocalModel?.name, selectedLocalModel?.label) || "请选择模型"}</strong>
               <small>
-                {selectedLocalModel?.size ? formatBytes(selectedLocalModel.size) : "未知大小"}，GGUF
+                {formatModelSize(selectedLocalModel?.size)}，GGUF
               </small>
             </div>
             <span className="collapsible-chevron" aria-hidden="true" />
@@ -113,8 +118,8 @@ export function ModelSelector({
               >
                 <span className="status-dot model-status-dot" aria-hidden="true" />
                 <span className="model-copy">
-                  <strong>{model.name}</strong>
-                  <small>{model.size ? formatBytes(model.size) : "未知大小"}，GGUF</small>
+                  <strong>{modelDisplayName(model.name, model.label)}</strong>
+                  <small>{formatModelSize(model.size)}，GGUF</small>
                 </span>
               </Button>
             ))}
@@ -129,7 +134,7 @@ export function ModelSelector({
       >
         <summary className="download-card-header">
           <div>
-            <strong>下载 Hy-MT2 GGUF 模型</strong>
+            <strong>下载翻译模型</strong>
           </div>
           <span className="collapsible-chevron" aria-hidden="true" />
         </summary>
@@ -151,6 +156,7 @@ export function ModelSelector({
             </select>
             {selectedOption && (
               <small className="model-download-meta">
+                {selectedOption.use_case && <>{selectedOption.use_case}，</>}
                 {selectedOption.parameter_size} 参数，{selectedOption.quantization}，建议总显存 {
                   selectedOption.recommended_vram_gib
                 } GiB
@@ -170,7 +176,7 @@ export function ModelSelector({
                 disabled={loading || download.busy}
                 onClick={() => onSelectDownloadModel(recommendedOption.id)}
               >
-                使用硬件推荐版本 {recommendedOption.label}
+                使用硬件推荐版本 {modelDisplayName(recommendedOption.id, recommendedOption.label)}
               </Button>
             )}
           </div>
@@ -277,7 +283,6 @@ export function ModelSelector({
       >
         {loading ? "正在启用模型…" : "启用模型"}
       </Button>
-      <p className="caption">当前针对 Hy-MT2 翻译策略进行了优化 其他模型仍可发现和尝试</p>
     </section>
   );
 }

@@ -11,7 +11,16 @@ def token_cost(value: str) -> int:
     return max(1, (len(value.encode("utf-8")) + 1) // 2)
 
 
-def split_source(source: str, budget: int) -> list[str]:
+def split_at_protected_spans(text: str) -> list[str]:
+    protected = protect_text(text)
+    if not protected.tokens:
+        return [text]
+    markers = r"(__LAT_FORMULA_\d+__|⟦KEEP_\d+⟧)"
+    parts = [restore_tokens(part, protected) for part in re.split(markers, protected.protected) if part]
+    return parts if "".join(parts) == text else [text]
+
+
+def split_source(source: str, budget: int, *, group_paragraphs: bool = False) -> list[str]:
     protected = protect_text(source)
     marker = r"__LAT_FORMULA_\d+__|⟦KEEP_\d+⟧"
     atoms = re.findall(marker + r"|[\s\S]", protected.protected)
@@ -37,13 +46,20 @@ def split_source(source: str, budget: int) -> list[str]:
                     break
                 seen_sentences.add(sentence)
                 sentence_start = end
-            # Never ask the model to deduplicate or merge separate paragraphs.
-            # Include the full separator in this chunk for exact reconstruction.
-            if end >= start + 2 and atoms[end - 1] == "\n" and atoms[end - 2] == "\n":
+            # Ordinary translation isolates paragraphs. NativeLong can read several
+            # together, up to the same bounded input/output reservation.
+            blank_line = atoms[end - 1] == "\n" and (
+                end - start >= 2 and atoms[end - 2] == "\n"
+                or end - start >= 3 and atoms[end - 3:end - 1] == ["\n", "\r"]
+            )
+            if blank_line:
                 while end < len(atoms) and atoms[end].isspace():
+                    cost += len(atoms[end].encode("utf-8")) / 2
                     end += 1
                 boundary = end
-                break
+                if not group_paragraphs or cost >= budget or (end < len(atoms) and atoms[end] == "#"):
+                    break
+                continue
             if atoms[end - 1] in "\n。！？.!?" and cost >= budget // 3:
                 boundary = end
         if end < len(atoms) and boundary is not None:

@@ -23,7 +23,7 @@ export function SettingsPanel({ settings, onChange, onClose, selectionError, sel
   }
   return <div className="settings-page"><section className="settings-panel" aria-label="设置">
     <header className="settings-header">
-      <div><p className="settings-kicker">LAT SETTINGS</p><h2>设置</h2><p>让工作区适合你的阅读习惯</p></div>
+      <div><p className="settings-kicker">LAT Settings</p><h2>设置</h2><p>让工作区适合你的阅读习惯</p></div>
       <Button className="icon-button" onClick={onClose} aria-label="关闭设置"><Icon name="close" /></Button>
     </header>
     <div className="settings-grid">
@@ -45,7 +45,7 @@ export function SettingsPanel({ settings, onChange, onClose, selectionError, sel
       </section>
       <section className="settings-section"><h3>文本处理</h3>
         <Switch label="自动字体" hint="根据文本长度调整字号" checked={settings.autoFont} onChange={(autoFont) => onChange({ autoFont })} />
-        <Switch label="合并换行" hint="合并普通文本换行，保留公式和代码" checked={settings.removeLineBreaks} onChange={(removeLineBreaks) => onChange({ removeLineBreaks })} />
+        <Switch label="合并换行" hint="合并正文软换行，保留列表、表格、代码和公式的换行" checked={settings.removeLineBreaks} onChange={(removeLineBreaks) => onChange({ removeLineBreaks })} />
       </section>
       <section className="settings-section"><h3>动态效果</h3>
         <Switch label="减少动态效果" hint="关闭界面过渡和模型状态动画" checked={settings.reduceMotion ?? false} onChange={(reduceMotion) => onChange({ reduceMotion })} />

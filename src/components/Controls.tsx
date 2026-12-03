@@ -36,7 +36,7 @@ export function EmptyState({ title, children, action, className = "" }: { title:
   </div>;
 }
 
-export interface TabOption<T extends string> { value: T; label: ReactNode; disabled?: boolean }
+export interface TabOption<T extends string> { value: T; label: ReactNode; fullLabel?: string; disabled?: boolean }
 
 // The owning view supplies matching `${id}-${value}-panel` tab panels.
 export function Tabs<T extends string>({ id, label, value, options, onChange, className = "" }: {
@@ -61,6 +61,7 @@ export function Tabs<T extends string>({ id, label, value, options, onChange, cl
   return <div className={`ui-tabs ${className}`} role="tablist" aria-label={label}>
     {options.map((option, index) => <Button key={option.value} className="ui-tab" role="tab"
       id={`${id}-${option.value}-tab`} aria-controls={`${id}-${option.value}-panel`}
+      title={option.fullLabel} aria-label={option.fullLabel}
       aria-selected={value === option.value} disabled={option.disabled}
       tabIndex={index === (selected >= 0 ? selected : enabled[0]) ? 0 : -1}
       ref={(button) => { buttons.current[index] = button; }}

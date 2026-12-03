@@ -30,6 +30,9 @@ class FakeManager:
     def ensure_server(self, **_kwargs):
         return self.client
 
+    def serving_model(self):
+        return self.client.resolve_model()
+
 
 class StreamingTests(unittest.TestCase):
     def test_queued_request_does_not_cancel_or_replace_active_job(self):

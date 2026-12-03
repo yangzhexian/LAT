@@ -17,6 +17,7 @@ import {
   unloadModel,
 } from "./lib/api";
 import { usePersistentSettings } from "./lib/settings";
+import { modelDisplayName } from "./lib/modelName";
 import { useSelectionIntegration } from "./lib/selectionIntegration";
 import { mathJaxConfig } from "./lib/mathjax";
 import type {
@@ -95,20 +96,22 @@ export default function App() {
   async function refresh() {
     const next = await getStatus();
     setStatus(next);
+    const active = next.ready ? next.active_model || next.running_models?.[0]?.name || next.resolved_model : "";
+    if (active) {
+      setSettings((current) => current.lastUsedModel === active ? current : { ...current, lastUsedModel: active });
+    }
     setSelectedModel((current) => {
-      const available = next.models?.some((model) => model.name === current);
-      if (current && available) return current;
-      if (next.active_model) return next.active_model;
-      if (next.model?.verified && next.resolved_model) return next.resolved_model;
-      return next.models?.[0]?.name || next.resolved_model || "";
+      if (active) return active;
+      const installed = next.models?.map((model) => model.name) ?? [];
+      return [current, settings.lastUsedModel, next.resolved_model].find((id) => id && installed.includes(id)) || installed[0] || "";
     });
     return next;
   }
 
   async function refreshSetup() {
-    const next = await refresh();
+    await refresh();
     try {
-      const environment = await getDownloadEnvironment(next.resolved_model || downloadModel);
+      const environment = await getDownloadEnvironment(downloadModel);
       setDownload((current) => ({ ...current, environment }));
       if (!downloadModel && environment.recommended_model) {
         setDownloadModel(environment.recommended_model);
@@ -134,7 +137,7 @@ export default function App() {
         } catch {
           // GPU probing is advisory; model discovery remains usable if nvidia-smi is unavailable.
         }
-        setScreen(next.running_models?.length ? "translator" : "select");
+        setScreen(next.ready ? "translator" : "select");
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : String(reason));
         setScreen("error");
@@ -263,7 +266,7 @@ export default function App() {
     }
   }
 
-  async function downloadHyModel() {
+  async function downloadSelectedModel() {
     cancelRequestedRef.current = false;
     setBusy(true);
     setDownload((current) => ({
@@ -327,6 +330,7 @@ export default function App() {
         }));
         return;
       }
+      setSelectedModel(downloadModel);
       setModelTransition("loading");
       await loadModel(downloadModel);
       const next = await refresh();
@@ -339,7 +343,6 @@ export default function App() {
         return;
       }
       setStatus(next);
-      setSelectedModel(downloadModel);
       setScreen("translator");
     } catch (reason) {
       setDownload((current) => ({
@@ -389,7 +392,7 @@ export default function App() {
         onSelect={setSelectedModel}
         onSelectDownloadModel={setDownloadModel}
         onEnable={() => void enableSelectedModel()}
-        onDownload={() => void downloadHyModel()}
+        onDownload={() => void downloadSelectedModel()}
         onCancelDownload={() => void stopDownload()}
         onOpenCustomDirectory={toggleCustomDirectory}
         onDirectoryDraftChange={setDirectoryDraft}
@@ -412,7 +415,7 @@ export default function App() {
     <MathJaxContext version={3} config={mathJaxConfig} src="/mathjax/tex-chtml.js">
       {(screen === "loading" || screen === "error") && content}
       {status && <div inert={modelTransition !== null} hidden={screen === "loading" || screen === "error"}>
-        <TranslatorWorkspace status={status} settings={settings} modelBusy={busy} selectionBusy={selection.busy}
+        <TranslatorWorkspace status={status} selectedModel={selectedModel} settings={settings} modelBusy={busy} selectionBusy={selection.busy}
           selectionTransfer={selection.transfer} selectionError={selection.error} selectionPaused={selection.paused}
           setupContent={screen === "select" ? content : null} modelError={error}
           onSettingsChange={(next) => setSettings((current) => ({ ...current, ...next }))}
@@ -421,10 +424,10 @@ export default function App() {
       {modelTransition && <div className="model-transition" role="status" aria-live="polite">
         <div className={"model-transition-card " + modelTransition}>
           <div className="model-orbit"><span /><span /><span /></div>
-          <p className="settings-kicker">LOCAL INTELLIGENCE</p>
+          <p className="settings-kicker">Local Intelligence</p>
           <h2>{modelTransition === "loading" ? "正在唤醒模型" : "正在关闭模型"}</h2>
           <p>{modelTransition === "loading" ? "正在加载本地模型，准备翻译工作区…" : "正在结束模型进程并释放显存…"}</p>
-          <span className="model-transition-note">{selectedModel || status?.model_configured}</span>
+          <span className="model-transition-note">{modelDisplayName(selectedModel || status?.model_configured, status?.models?.find((model) => model.name === selectedModel)?.label)}</span>
         </div>
       </div>}
     </MathJaxContext>

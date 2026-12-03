@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from .catalog import INDEX_NATIVELONG_ID, INDEX_TRANSLATE_ID
 
 LANGUAGE_NAMES: dict[str, str] = {
     "zh": "Chinese",
@@ -207,7 +208,69 @@ def parse_translation_input(body: dict[str, Any], default_target: str = "") -> T
     )
 
 
-def build_translation_prompt(request: TranslationInput, protected_source: str, *, preserve_formatting: bool = True) -> str:
+def _index_prompt(request: TranslationInput, source: str, native_long: bool, retry: bool) -> str:
+    target = request.target_language
+    requirements = []
+    if "__LAT_FORMULA_" in source or "⟦KEEP_" in source:
+        requirements.append("Preserve each placeholder exactly once, with its spelling and punctuation unchanged.")
+    if request.glossary:
+        requirements.append("Use this glossary: " + "; ".join(f"{a} => {b}" for a, b in request.glossary) + ".")
+    if request.style:
+        requirements.append("Use this translation style: " + request.style + ".")
+
+    # Adapt the four upstream Nailong document templates to technical prose.
+    # Auto-detect and other language pairs use v1.1's general translation ability.
+    names = {"Chinese": "中文", "English": "英文", "Japanese": "日文",
+             "Simplified Chinese": "简体中文", "Traditional Chinese": "繁体中文"}
+    source_name = names.get(request.source_language or "")
+    target_name = names.get(target)
+    chinese = {"中文", "简体中文", "繁体中文"}
+    paired = (source_name in chinese and target_name in {"英文", "日文"}
+              or target_name in chinese and source_name in {"英文", "日文"})
+    if native_long and paired and not retry:
+        instructions = [
+            "完整翻译所有内容，不要遗漏、概括、合并或添加内容。",
+            "保持人名、地名、称谓和术语在全文中一致。",
+            "保持原文的章节、段落、Markdown 格式和内容顺序。",
+            *requirements,
+        ]
+        numbered = "\n".join(f"{n}. {item}" for n, item in enumerate(instructions, 1))
+        return (f"请将以下{source_name}文本翻译成{target_name}，并且严格遵循所有约束要求。\n\n"
+                f"【约束要求】\n\n{numbered}\n\n只输出译文，不要有任何额外说明。\n\n【源文】\n\n{source}")
+
+    # For simple texts the official Index prompt needs only a target. Use its
+    # constrained format for rich content, where the source is a separate field.
+    if requirements or "\n" in source or re.search(r"(?:^#{1,6} |\*\*|__|\]\()", source):
+        requirements.append("Preserve the Markdown structure, paragraph boundaries and order.")
+    if retry:
+        requirements.append("Translate the entire source. Return only the translation.")
+    if requirements:
+        numbered = "\n".join(f"{n}. [Hard Constraint] {item}" for n, item in enumerate(requirements, 1))
+        return (f"Please translate the following text into {target} and strictly follow all constraints.\n\n"
+                f"[Source]\n{source}\n\n[Constraints]\n{numbered}\n\nOutput only the translation without any explanation.")
+    return f"Translate the following text into {target}. Output the translation directly, without any explanation:\n\n{source}"
+
+
+def index_literal_retry_prompt(request: TranslationInput) -> str:
+    # Give the model the actual inline code and URLs so it can resolve adjacent
+    # pronouns after a masked attempt duplicated or lost an opaque placeholder.
+    constraints = [
+        "Copy every inline code span, formula, URL and link destination verbatim, exactly as many times as in the source.",
+        "When referring back to such a span, use a pronoun rather than repeating it.",
+        "Preserve all Markdown, paragraphs and list items. Translate all surrounding prose.",
+    ]
+    if request.glossary:
+        constraints.append("Use this glossary: " + "; ".join(f"{a} => {b}" for a, b in request.glossary) + ".")
+    if request.style:
+        constraints.append("Translation style: " + request.style + ".")
+    return (f"Translate the following text into {request.target_language}. "
+            + " ".join(constraints) + "\nOutput only the translation.\n\n" + request.source_text)
+
+
+def build_translation_prompt(request: TranslationInput, protected_source: str, *, model: str = "",
+                             preserve_formatting: bool = True) -> str:
+    if model in (INDEX_TRANSLATE_ID, INDEX_NATIVELONG_ID):
+        return _index_prompt(request, protected_source, model == INDEX_NATIVELONG_ID, not preserve_formatting)
     # Hy-MT2's translation-tuned template puts a short instruction before a
     # blank line and the source. Long generic assistant contracts can become
     # translated source, especially with the 1.8B model.

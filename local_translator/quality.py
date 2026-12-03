@@ -30,33 +30,36 @@ class ProtectedText:
     tokens: dict[str, str]
 
 
+_PROTECTION_MARKER = re.compile(r"__LAT_FORMULA_\d+__|⟦KEEP_\d+⟧")
+
+
 def protect_text(source: str) -> ProtectedText:
     tokens: dict[str, str] = {}
     protected = source
     counter = 0
+    reserved = set(_PROTECTION_MARKER.findall(source))
+
+    def register(match: re.Match[str], *, formula: bool) -> str:
+        nonlocal counter
+        # A later rule can surround a previous match, e.g. <https://...>
+        # or inline code containing math. Store one complete original literal.
+        original = _PROTECTION_MARKER.sub(lambda m: tokens.pop(m[0], m[0]), match[0])
+        while True:
+            token = f"__LAT_FORMULA_{counter}__" if formula else f"⟦KEEP_{counter}⟧"
+            counter += 1
+            if token not in reserved:
+                break
+        tokens[token] = original
+        return token
 
     # LaTeX is replaced with an ASCII marker before it reaches Hy-MT2. The
     # model can terminate early when it sees a raw '$', while an ASCII marker
     # lets it translate the surrounding prose and keeps the formula intact.
     for pattern in (PROTECTED_PATTERNS[0], *FORMULA_PATTERNS):
-        def replace_formula(match: re.Match[str]) -> str:
-            nonlocal counter
-            token = f"__LAT_FORMULA_{counter}__"
-            tokens[token] = match.group(0)
-            counter += 1
-            return token
-
-        protected = pattern.sub(replace_formula, protected)
+        protected = pattern.sub(lambda m: register(m, formula=True), protected)
 
     for pattern in PROTECTED_PATTERNS[1:]:
-        def replace(match: re.Match[str]) -> str:
-            nonlocal counter
-            token = f"⟦KEEP_{counter}⟧"
-            tokens[token] = match.group(0)
-            counter += 1
-            return token
-
-        protected = pattern.sub(replace, protected)
+        protected = pattern.sub(lambda m: register(m, formula=False), protected)
     return ProtectedText(source, protected, tokens)
 
 
@@ -110,6 +113,15 @@ def clean_model_output(value: str, protected: ProtectedText) -> str:
             break
         result = result[:match.start()].rstrip()
     return restore_tokens(result, protected)
+
+
+def index_prompt_echo(cleaned: str, source: str) -> bool:
+    # Compare the displayed, restored text: a source-owned wrapper can also
+    # occur inside protected code. An extra copy still indicates an echo.
+    displayed = cleaned.casefold()
+    original = source.casefold()
+    wrappers = ("[source]", "[constraints]", "[hard constraint]", "【约束要求】", "【源文】")
+    return any(displayed.count(marker) > original.count(marker) for marker in wrappers)
 
 
 def quality_issues(raw: str, cleaned: str, protected: ProtectedText, source: str) -> list[str]:
@@ -180,4 +192,4 @@ def quality_issues(raw: str, cleaned: str, protected: ProtectedText, source: str
 
 
 def is_fatal(issues: list[str]) -> bool:
-    return any(issue in {"empty_output", "prompt_leak", "missing_protected_token", "protected_content_mismatch", "protected_content_order", "repetition", "abnormally_long", "output_truncated", "incomplete_stream"} for issue in issues)
+    return any(issue in {"empty_output", "prompt_leak", "missing_protected_token", "protected_content_mismatch", "protected_content_order", "repetition", "abnormally_long", "output_truncated", "incomplete_stream", "paragraphs_lost"} for issue in issues)

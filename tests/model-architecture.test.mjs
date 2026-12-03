@@ -70,7 +70,7 @@ test('all actual layers drill into Attention and FFN, restore breadcrumbs, and f
     assert.equal(document.querySelector('.ma-explorer').dataset.level, 'attention');
     assert.equal(document.querySelectorAll('.ma-head-grid button').length, 32);
     await h.click('[aria-label="Query head 32"]');
-    assert.match(document.querySelector('.ma-head-explanation').textContent, /Query head 32，KV group 8.*每组 4.*头维度：128/);
+    assert.match(document.querySelector('.ma-head-explanation').textContent, /Query 头 32 对应 KV 组 8.*每组 4.*头维度为 128/);
     assert.equal(document.querySelector('.ma-key [data-selected="true"]').textContent, 'K8');
     assert.equal(document.querySelector('.ma-value [data-selected="true"]').textContent, 'V8');
     assert.equal(document.querySelectorAll('.ma-head-grid [data-group="true"]').length, 4);
@@ -84,7 +84,7 @@ test('all actual layers drill into Attention and FFN, restore breadcrumbs, and f
     assert.match(document.querySelector('.ma-ffn-diagram').textContent, /gate_proj.*up_proj.*down_proj/);
     assert.match(document.querySelector('.ma-ffn-diagram').textContent, /输入 4,096 维，输出 14,336 维/);
     await h.explainNext();
-    assert.match(document.querySelector('.ma-step-explanation').textContent, /激活与门控.*未读取具体激活函数类型/);
+    assert.match(document.querySelector('.ma-step-explanation').textContent, /gate 分支.*未读取具体激活函数类型/);
     await h.React.act(async () => document.querySelector('.ma-breadcrumb button').click());
     assert.equal(document.querySelector('.ma-explorer').dataset.level, 'overview');
     const navigated = h.scrolls();
@@ -191,7 +191,7 @@ test('large metadata bounds drawings while retaining selectors and honest range 
     assert.match(document.querySelector('.ma-head-selector').textContent, /最多绘制前 128/);
     assert.equal(document.querySelector('[aria-label="选择 Query head 编号"]').max, '256');
     await h.React.act(async () => { const input = document.querySelector('[aria-label="选择 Query head 编号"]'); Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, '256'); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
-    assert.match(document.querySelector('.ma-head-explanation').textContent, /Query head 256，KV group 64/);
+    assert.match(document.querySelector('.ma-head-explanation').textContent, /Query 头 256 对应 KV 组 64/);
     const { gqaGroup } = await load();
     assert.deepEqual(gqaGroup(architecture, 256), { group: 64, queriesPerGroup: 4 });
     assert.equal(gqaGroup(architecture, 257), null);
@@ -203,8 +203,9 @@ test('architecture page reads actual metadata, switches official config links an
   const originalFetch = globalThis.fetch;
   const architecture = fixture();
   globalThis.fetch = async () => Response.json(telemetry(architecture));
-  const h = await harness({ interval: 100 }, true);
+  const h = await harness({ interval: 100, models: [{ name: architecture.model, label: "Hy-MT2 7B · Q6_K" }] }, true);
   try {
+    assert.equal(document.querySelector('.ma-model-identity strong').textContent, 'Hy-MT2 7B (Q6_K)');
     assert.match(document.querySelector('.ma-model-identity').textContent, /7\.50 B.*262,144.*Q6_K/);
     assert.match(document.querySelector('.ma-sources a:last-child').href, /Hy-MT2-7B/);
     assert.match(document.querySelector('.ma-model-identity [title]').title, /不等于活跃参数/);
@@ -221,6 +222,45 @@ test('architecture page reads actual metadata, switches official config links an
     assert.equal(document.querySelector('.ma-explorer'), null);
     assert.match(document.querySelector('.ma-unavailable').textContent, /网关尚未提供架构信息.*不会猜测层数/);
   } finally { await h.close(); globalThis.fetch = originalFetch; }
+});
+
+test('Index models link their own configurations in the hybrid architecture view', async () => {
+  const { architectureReferences, isDense } = await load();
+  for (const [model, repo] of [['index-translate-9b:q4_k_m', 'Index-Translate-9B'], ['index-nativelong-9b-v1.1:q4_k_m', 'Index-Nailong-9B']]) {
+    const architecture = { ...fixture(), model, architecture: 'qwen35' };
+    assert.equal(isDense(architecture), false);
+    assert.deepEqual(architectureReferences(architecture).map((source) => source.url), [`https://huggingface.co/IndexTeam/${repo}/blob/main/config.json`]);
+  }
+});
+
+test('both Index GGUFs expose linear and gated full attention, preserve navigation and distinguish prediction blocks', async () => {
+  for (const [model, prediction] of [['index-translate-9b:q4_k_m', true], ['index-nativelong-9b-v1.1:q4_k_m', false]]) {
+    const architecture = { ...fixture(), model, architecture: 'qwen35', block_count: prediction ? 33 : 32, attention_heads: 16, kv_heads: 4, head_dim: 256 };
+    if (prediction) architecture.block_tensors.push({ layer: 33, name: 'blk.32.nextn.eh_proj.weight', shape: [8192, 4096], elements: 33554432 });
+    const h = await harness({ architecture, reduceMotion: true });
+    try {
+      assert.match(document.querySelector('.ma-stack-heading').textContent, /3 层线性注意力.*1 层全注意力.*共 32 层/);
+      assert.equal(document.querySelector('.ma-stack-footer').textContent.includes('1 个 NextN 预测块'), prediction);
+      assert.equal(document.querySelector('[aria-label="选择参数层编号"]').max, prediction ? '33' : '32');
+      assert.equal(document.querySelector('.ma-residual-legend'), null);
+      assert.doesNotMatch(document.querySelector('.ma-canvas').textContent, /0[1-8] [A-Z]|残差 [12]|MODEL ATLAS/);
+      await h.click('.ma-layer-attention');
+      assert.equal(document.querySelector('.ma-explorer').dataset.level, 'linear-attention');
+      assert.match(document.querySelector('.ma-linear-diagram').textContent, /短卷积.*Gated DeltaNet.*门控归一化/);
+      assert.equal(document.querySelector('.ma-attention-cache'), null);
+      await h.explainNext();
+      await h.leave();
+      await h.render({ architecture, reduceMotion: true });
+      assert.match(document.querySelector('.ma-step-explanation').textContent, /递归状态|递归更新|更新状态/);
+      await h.click('.ma-attention-modes button:nth-child(2)');
+      assert.match(document.querySelector('.ma-query strong').textContent, /Query 与输出门/);
+      assert.match(document.querySelector('.ma-attention-cache').textContent, /全注意力层的 KV 缓存/);
+      await h.click('[aria-label="Query head 16"]');
+      assert.match(document.querySelector('.ma-head-explanation').textContent, /KV 组 4.*每组 4/);
+      await h.click('.ma-attention-modes button:first-child');
+      assert.equal(document.querySelector('.ma-step-track [aria-pressed="true"]').textContent, '输入投影');
+    } finally { await h.close(); }
+  }
 });
 
 test('hidden request cancellation ignores late metadata and cleanup stops polling', async () => {
@@ -397,7 +437,7 @@ test('whole architecture page waits for metadata before restoring a removed deta
     assert.equal(document.querySelector('.ma-explorer').dataset.motion, 'paused');
     assert.equal(document.querySelector('[role="tab"][aria-selected="true"]').textContent, '张量列表');
     assert.equal(document.documentElement.scrollTop, 888);
-    assert.match(document.querySelector('.ma-model-identity').textContent, /Fixture Hunyuan Dense/);
+    assert.equal(document.querySelector('.ma-model-identity strong').textContent, 'Hy-MT2 7B (Q6_K)');
   } finally { await h.close(); globalThis.fetch = originalFetch; }
 });
 
@@ -486,7 +526,7 @@ test('parallel architecture motion never advances explanations, remounts the can
     const layer = document.querySelector('.ma-layer-diagram');
     const selected = document.querySelector('.ma-step-track [aria-pressed="true"]');
     assert.equal(document.querySelector('.ma-canvas input, .ma-canvas select'), null, 'architecture has no per-layer selector');
-    assert.equal(document.querySelectorAll('.ma-parameter-selector input').length, 1);
+    assert.equal(document.querySelectorAll('.ma-tensors [aria-label="选择参数层编号"]').length, 1);
     assert.equal(document.querySelectorAll('.ma-layer-select option').length, 0);
     assert.ok(document.querySelectorAll('[data-flow-particle]').length >= 12, 'all main and residual routes have independent flow overlays');
     await h.React.act(async () => t.mock.timers.tick(240000));
@@ -497,7 +537,7 @@ test('parallel architecture motion never advances explanations, remounts the can
     await h.selectLayer(32);
     assert.equal(document.querySelector('.ma-layer-diagram'), layer, 'parameter selection does not replace the shared layer');
     assert.equal(document.querySelectorAll('.ma-layer-diagram').length, 1);
-    assert.match(document.querySelector('.ma-tensors').textContent, /第 32 层/);
+    assert.equal(document.querySelector('.ma-tensors [aria-label="选择参数层编号"]').value, '32');
     for (const svg of document.querySelectorAll('svg:not(.ma-connections)')) {
       assert.ok(svg.style.width && svg.style.height, 'decorative icon sizes are explicitly locked');
     }
