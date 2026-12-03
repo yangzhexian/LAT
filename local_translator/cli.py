@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 import sys
 import urllib.error
 import urllib.request
@@ -33,6 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="查看网关和 llama.cpp 状态")
     sub.add_parser("unload", help="关闭模型并释放显存")
     sub.add_parser("stop", help="停止网关和模型进程")
+    purge = sub.add_parser("purge-runtime-data", help="清理安装器指定目录中的 LAT 下载与日志")
+    purge.add_argument("--root", required=True, type=Path)
     translate = sub.add_parser("translate", help="直接翻译一段文本")
     translate.add_argument("--to", required=True, dest="target_language", help="目标语言")
     translate.add_argument("--from", dest="source_language", default=None, help="源语言")
@@ -43,6 +46,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "purge-runtime-data":
+        from .maintenance import purge_runtime_data
+        try:
+            purge_runtime_data(args.root)
+        except (ValueError, OSError) as error:
+            print(error, file=sys.stderr)
+            return 1
+        return 0
     settings = Settings.from_file(args.config)
     if args.command in {"serve", "start"}:
         try:

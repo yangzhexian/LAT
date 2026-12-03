@@ -39,6 +39,8 @@
     ],
     "windows": {
       "nsis": {
+        "template": "installer.nsi",
+        "languages": ["SimpChinese", "English"],
         "installerHooks": "nsis-hooks.nsh"
       }
     },
